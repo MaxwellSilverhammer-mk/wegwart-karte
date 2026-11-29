@@ -36,6 +36,12 @@
 //       Umzug eines Buchs von vor Regelwerk 4.2: liest das Umzugspaket der Seite (oder einen Ordner
 //       <sammlung>/<id>.json) und schreibt <zielordner>/buch/daten/ und <zielordner>/ablage/ samt stand.json.
 //       Meldet nur Zahlen und Prüfsummen, keinen Inhalt.
+//   node seite/bauen.js --projekt <02_spielstand.md> <ordner> [--verzeichnis <altes Verzeichnis>] [--figur <Name>] [--sitzung "Sitzung 18"] [--grenze n]
+//       Abschrift in Teilen für das Projekt (Regelwerk 21.1, Werkstatt 21.3 Schritt 11; seit 4.11): schneidet die Datei an
+//       den Überschriften „## …“ in Teile von höchstens 20.000 Zeichen und schreibt <name>_teil1.md, <name>_teil2.md … und
+//       das Verzeichnis <name>_teile.md in den Ordner. Mit --verzeichnis (dem Verzeichnis aus dem Projekt) bleibt jeder
+//       Abschnitt in seinem Teil, und die Ausgabe nennt, welche Teile sich geändert haben und welche entfallen. „gleich“
+//       heißt ein Teil nur, wenn auch der alte Teil neben dem Verzeichnis dieselbe Prüfsumme hat.
 //   node seite/bauen.js --kern messen <02_spielstand.md> [--richtwert n]
 //       misst den Kern (Regelwerk 21.1): Zeichen je Abschnitt „## …“ und im Ganzen, ohne die Stichwortliste, gegen den
 //       Richtwert (50.000). Misst ebenso Spoilerdatei und Wissensbuch (Richtwert 100.000); dort nennt es Nummern statt Überschriften.
@@ -198,7 +204,14 @@ function dateien(args) {
   var r = dokumenteAus(eingabe, opt);
   if (!r.docs.length && !r.probleme.length) r.probleme.push('keine Datei angegeben (02_glossar.md, 02_karte.json, 02_inventar.json, 02_questlog.json, 02_geschichte.md)');
   if (r.probleme.length) { console.error('Nicht geschrieben:\n  ' + r.probleme.join('\n  ')); process.exit(1); }
-  var B = buendel(r.docs), liste = schreibeBuendel(ordner, B);
+  var B = buendel(r.docs);
+  // Aufträge und Preise (Regelwerk 11.3 und 4.5, seit 4.11): ein Logbuch, das die Regel bricht, geht nicht ins Buch
+  if (B.tische && B.tische.logbuch) {
+    var rg = require(path.join(WURZEL, 'questlog.js')).regeln(B.tische.logbuch);
+    rg.hinweise.forEach(function (x) { console.error('Hinweis: ' + x); });
+    if (rg.fehler.length) { console.error('Nicht geschrieben, das Logbuch bricht Regelwerk 11.3:\n  ' + rg.fehler.join('\n  ')); process.exit(1); }
+  }
+  var liste = schreibeBuendel(ordner, B);
   process.stdout.write(JSON.stringify(liste) + '\n');
   var fehlen = B.tische ? ['karte', 'gepaeck', 'logbuch'].filter(function (k) { return !B.tische[k]; }) : [];
   console.error(liste.length + ' Dateien nach ' + path.join(ordner, 'daten') + ': ' + beschreibe(B) + '. Die Zeile auf stdout ist files für publish_files (slug des Spielerbuchs, base_version, mode patch).' +
@@ -619,6 +632,129 @@ function kernVerlust(a) {
   process.exit(fehlt.length ? 1 : 0);
 }
 
+// ---------- Abschrift in Teilen für das Projekt (Regelwerk 21.1, Werkstatt 21.3 Schritt 11; seit 4.11) ----------
+// Das Projektwerkzeug ersetzt ein Dokument nur aus einer Datei, die der Chat in einem Zug lesen kann. Darum steht der
+// Spielstand im Projekt in Teilen, jeder höchstens TEILGRENZE Zeichen, dazu ein Verzeichnis mit Prüfsummen.
+var TEILGRENZE = 20000;
+function beginnZeile(z) { return z.replace(/\|/g, '¦').trim().slice(0, 80); }
+function liesVerzeichnis(text) {
+  var V = { teile: [], ganz: null, anzahl: null };
+  text.split('\n').forEach(function (z) {
+    var m = /^\|\s*(\d+)\s*\|\s*([^|]*?)\s*\|\s*(.*?)\s*\|\s*([\d.]+)\s*\|\s*([0-9a-f]{64})\s*\|\s*$/.exec(z);
+    if (m) { V.teile.push({ nr: +m[1], dokument: m[2], beginnt: m[3], zeichen: +m[4].replace(/\./g, ''), sha256: m[5] }); return; }
+    var g = /^Ganz:\s*([\d.]+)\s*Zeichen\s*·\s*sha256\s*([0-9a-f]{64})/.exec(z), n = /^Teile:\s*(\d+)/.exec(z);
+    if (g) V.ganz = { zeichen: +g[1].replace(/\./g, ''), sha256: g[2] };
+    if (n) V.anzahl = +n[1];
+  });
+  V.teile.sort(function (x, y) { return x.nr - y.nr; });
+  if (V.anzahl !== null) V.teile = V.teile.filter(function (x) { return x.nr <= V.anzahl; });
+  return V;
+}
+// Einheiten: Abschnitte ab „## “; dazu beginnt eine Einheit an jeder Zeile, mit der laut altem Verzeichnis ein Teil beginnt
+function einheiten(text, starts) {
+  var merk = {}, aus = [], lauf = [];
+  (starts || []).forEach(function (s) { merk[s] = true; });
+  text.split('\n').forEach(function (z) {
+    if (lauf.length && (/^## /.test(z) || (z.trim() && merk[beginnZeile(z)]))) { aus.push(lauf); lauf = []; }
+    lauf.push(z);
+  });
+  if (lauf.length) aus.push(lauf);
+  return aus.map(function (l, i) { return l.join('\n') + (i < aus.length - 1 ? '\n' : ''); });
+}
+function teileBilden(text, altV, grenze) {
+  var starts = altV && altV.teile.length > 1 ? altV.teile.slice(1).map(function (x) { return x.beginnt; }) : [];
+  var E = einheiten(text, starts), teile = [], lauf = [], k = 0, n = 0;
+  if (starts.length) {
+    // Zuordnung des alten Verzeichnisses: Ein Teil beginnt, wo er bisher begann
+    E.forEach(function (e) {
+      if (lauf.length && k < starts.length && beginnZeile(e.split('\n')[0]) === starts[k]) { teile.push(lauf); lauf = []; k++; }
+      lauf.push(e);
+    });
+  } else {
+    // ohne Verzeichnis: der Reihe nach füllen
+    E.forEach(function (e) {
+      var z = laenge(e);
+      if (lauf.length && n + z > grenze) { teile.push(lauf); lauf = []; n = 0; }
+      lauf.push(e); n += z;
+    });
+  }
+  if (lauf.length) teile.push(lauf);
+  // Grenze durchsetzen: Der letzte Abschnitt wandert weiter; ein Abschnitt, der allein zu groß ist, wird an einer Zeilengrenze geteilt
+  for (var i = 0; i < teile.length; i++) {
+    while (laenge(teile[i].join('')) > grenze) {
+      if (teile[i].length > 1) {
+        var letzter = teile[i].pop();
+        if (i + 1 < teile.length) teile[i + 1].unshift(letzter); else teile.push([letzter]);
+      } else {
+        var zeilen = teile[i][0].split('\n'), kopf = '', j = 0;
+        while (j < zeilen.length - 1 && laenge(kopf) + laenge(zeilen[j]) + 1 <= grenze) { kopf += zeilen[j] + '\n'; j++; }
+        // Die Fortsetzung beginnt mit einer Zeile, an der das nächste Verzeichnis sie wiedererkennt: nicht mit einer leeren
+        while (j > 1 && !zeilen[j].trim()) { j--; kopf = zeilen.slice(0, j).join('\n') + '\n'; }
+        if (!kopf) throw new Error('eine einzelne Zeile ist länger als ' + zahl(grenze) + ' Zeichen: „' + zeilen[0].slice(0, 50) + '…“');
+        teile[i] = [kopf];
+        teile.splice(i + 1, 0, [zeilen.slice(j).join('\n')]);
+      }
+    }
+  }
+  return teile.map(function (l) { return l.join(''); });
+}
+function projekt(a) {
+  var opt = { verzeichnis: '', figur: '', sitzung: '', grenze: TEILGRENZE }, frei = [];
+  while (a.length) {
+    var x = a.shift();
+    if (x === '--verzeichnis') opt.verzeichnis = a.shift();
+    else if (x === '--figur') opt.figur = a.shift();
+    else if (x === '--sitzung') opt.sitzung = a.shift();
+    else if (x === '--grenze') opt.grenze = +a.shift();
+    else frei.push(x);
+  }
+  if (frei.length !== 2 || !(opt.grenze > 0)) return false;
+  var datei = frei[0], ordner = frei[1], name = path.basename(datei).replace(/\.md$/, ''), text = lies(datei);
+  if (path.resolve(ordner) === path.resolve(path.dirname(datei))) { console.error('Nicht geschrieben: Die Teile gehören in einen Arbeitsordner, nie in den Ordner der Ablage (Werkstatt 21.3, Schritt 11).'); process.exit(1); }
+  var altV = null;
+  if (opt.verzeichnis) {
+    if (!fs.existsSync(opt.verzeichnis)) { console.error('Nicht geschrieben: Das Verzeichnis ' + opt.verzeichnis + ' gibt es nicht. Beim ersten Mal ohne --verzeichnis aufrufen.'); process.exit(1); }
+    altV = liesVerzeichnis(lies(opt.verzeichnis));
+    if (!altV.teile.length) { console.error('Nicht geschrieben: ' + opt.verzeichnis + ' ist kein Verzeichnis der Teile (keine Zeile „| 1 | … | sha256 |“).'); process.exit(1); }
+  }
+  var teile;
+  try { teile = teileBilden(text, altV, opt.grenze); } catch (e) { console.error('Nicht geschrieben: ' + e.message); process.exit(1); }
+  if (teile.join('') !== text) { console.error('Nicht geschrieben: Die Teile ergeben aneinandergehängt nicht die Datei. Das ist ein Fehler des Werkzeugs; bitte melden.'); process.exit(1); }
+  var zeilen = ['# Spielstand in Teilen' + (opt.figur ? ' · ' + opt.figur : '') + (opt.sitzung ? ' · ' + opt.sitzung : '') + ' · ' + heute(), '',
+    'Teile: ' + teile.length, 'Ganz: ' + zahl(laenge(text)) + ' Zeichen · sha256 ' + pruefsumme(text), '',
+    '| Teil | Dokument | beginnt mit | Zeichen | sha256 |', '|---|---|---|---|---|'];
+  var bericht = [], schreiben = 0, vn = name + '_teile.md';
+  // Die alten Teile liegen neben dem alten Verzeichnis, im Projektabbild mit Vorsatz (claude_02_spielstand_teil1.md)
+  var altOrdner = opt.verzeichnis ? path.dirname(opt.verzeichnis) : '', vb = opt.verzeichnis ? path.basename(opt.verzeichnis) : '';
+  var vorsatz = vb.slice(-vn.length) === vn ? vb.slice(0, -vn.length) : null;
+  teile.forEach(function (tt, i) {
+    var nr = i + 1, dn = name + '_teil' + nr + '.md', sum = pruefsumme(tt), alt = altV && altV.teile.filter(function (x) { return x.nr === nr; })[0];
+    var neu = !alt ? 'neu' : alt.sha256 === sum ? 'gleich' : 'geändert';
+    if (neu === 'gleich' && vorsatz !== null) {
+      var altDatei = path.join(altOrdner, vorsatz + dn);
+      if (!fs.existsSync(altDatei)) neu = 'geändert (der alte Teil fehlt neben dem Verzeichnis)';
+      else if (pruefsumme(lies(altDatei)) !== sum) neu = 'geändert (im Projekt steht ein anderer Stand, als das Verzeichnis sagt)';
+    }
+    if (neu !== 'gleich') schreiben++;
+    schreib(path.join(ordner, dn), tt);
+    zeilen.push('| ' + nr + ' | claude/' + dn + ' | ' + beginnZeile(tt.split('\n')[0]) + ' | ' + zahl(laenge(tt)) + ' | ' + sum + ' |');
+    bericht.push('  Teil ' + nr + ' · ' + zahl(laenge(tt)) + ' Zeichen · sha256 ' + sum.slice(0, 12) + '… · ' + neu + (neu !== 'gleich' ? ' → ' + path.join(ordner, dn) + ' nach claude/' + dn : ''));
+  });
+  zeilen.push('', 'Aneinandergehängt in dieser Reihenfolge ergeben die Teile `' + path.basename(datei) + '` aus der Ablage, Byte für Byte (Regelwerk 21.1). Geschrieben von `seite/bauen.js --projekt`; nicht von Hand ändern.', '');
+  schreib(path.join(ordner, vn), zeilen.join('\n'));
+  console.log('Abschrift in Teilen: ' + teile.length + (teile.length === 1 ? ' Teil, ' : ' Teile, ') + zahl(laenge(text)) + ' Zeichen, sha256 ' + pruefsumme(text).slice(0, 12) + '…');
+  console.log(bericht.join('\n'));
+  console.log('  Verzeichnis → ' + path.join(ordner, vn) + ' nach claude/' + vn + ' (zuletzt schreiben)');
+  var entfallen = altV ? altV.teile.filter(function (x) { return x.nr > teile.length; }) : [];
+  entfallen.forEach(function (x) {
+    console.log('  Teil ' + x.nr + ' entfällt: ' + x.dokument + ' mit der Zeile „Leer seit ' + (opt.sitzung || 'Sitzung N') + '.“ überschreiben; löschen kann ihn der Spieler.');
+  });
+  var ganzGleich = !!(altV && altV.ganz && altV.ganz.sha256 === pruefsumme(text) && altV.teile.length === teile.length);
+  if (!schreiben && ganzGleich) console.log('Kein Teil hat sich geändert; das Projekt bleibt, wie es ist.');
+  else console.log('Zu schreiben: ' + (schreiben ? schreiben + (schreiben === 1 ? ' Teil und ' : ' Teile und ') : '') + 'das Verzeichnis' + (entfallen.length ? ', dazu ' + entfallen.length + (entfallen.length === 1 ? ' entfallener Teil' : ' entfallene Teile') : '') + '; je mit Read ganz lesen und project_write mit local_path.');
+  return true;
+}
+
 if (require.main === module) {
   var a = process.argv.slice(2), was = a.shift();
   if ((was === '--seite' || was === '--ablage-seite') && (a.length === 0 || (a.length === 2 && a[0] === '--titel'))) process.stdout.write(was === '--seite' ? seite(a[1]) : ablageSeite(a[1]));
@@ -627,13 +763,14 @@ if (require.main === module) {
   else if (was === '--einordnen' && a.length >= 2) einordnen(a);
   else if (was === '--ablage' && a.length >= 1) ablage(a);
   else if (was === '--umzug' && a.length === 2) umzug(a[0], a[1]);
+  else if (was === '--projekt' && projekt(a)) { /* geteilt */ }
   else if (was === '--kern' && a[0] === 'messen' && kernMessen(a.slice(1))) { /* gemessen */ }
   else if (was === '--kern' && a[0] === 'kapitel' && kernKapitel(a.slice(1))) { /* geschrieben */ }
   else if (was === '--kern' && a[0] === 'verlust' && kernVerlust(a.slice(1))) { /* endet selbst */ }
   else {
     console.error('Aufruf: node seite/bauen.js --seite [--titel …] | --ablage-seite [--titel …] | --dateien <ordner> [--stand …] [--stufe n] [--titel …] <dateien …> | --zurueck <ordner> <zielordner> | ' +
       '--einordnen <ablage-ordner> <geholte dateien …> | --ablage <ablage-ordner> [--sitzung …] [--sitzungsende] [--entfernen <pfad>] | --umzug <paket.zip|db-ordner> <zielordner> | ' +
-      '--kern messen <datei.md> [--richtwert n] | --kern kapitel <alt.md> <neu.md> <02_geschichte.md> --titel "Stand der Dinge nach Sitzung N (Welttag T)" [--ohne <datei>] <abschnitt …> | --kern verlust <alt.md> <neu.md> [teile …]' +
+      '--projekt <datei.md> <ordner> [--verzeichnis <altes Verzeichnis>] [--figur …] [--sitzung …] [--grenze n] | --kern messen <datei.md> [--richtwert n] | --kern kapitel <alt.md> <neu.md> <02_geschichte.md> --titel "Stand der Dinge nach Sitzung N (Welttag T)" [--ohne <datei>] <abschnitt …> | --kern verlust <alt.md> <neu.md> [teile …]' +
       (/^--(db|batches|kopie|uebergabe)$/.test(was || '') ? '\n' + was + ' gibt es seit Regelwerk 4.2 nicht mehr: Buch und Ablage liegen als Dateien vor (Werkstatt 4.7, 21.3, 21.4).' : ''));
     process.exit(2);
   }

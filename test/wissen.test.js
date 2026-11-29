@@ -12,6 +12,7 @@ var SPIELSTAND = [
   '## Der Auftrag',
   '- Der Vogt von Mühlfurt schickt die Probefigur, die Brücke bei Rohrdorf zu prüfen. Frist: Tag 20. Lohn: 40 Goldadmirale.',
   '- EP: 350/900 bis Stufe 3.',
+  '- **Meilenstein** Die Brücke bei Rohrdorf · Die Brücke ist geprüft · klein · +150 EP · offen: Die Probefigur hat die Brücke bei Rohrdorf selbst gesehen und dem Vogt von Mühlfurt berichtet.',
   '## Für die Spielleitung',
   '- Inventar und Questlog als Pergament: „Gepäck der Probefigur“ und „Logbuch“.',
   '## Inventar',
@@ -58,6 +59,7 @@ function ql() {
     auftraege: [
       { id: 'bruecke', titel: 'Die Brücke bei Rohrdorf', art: 'haupt', status: 'offen', von: 'Der Vogt von Mühlfurt', frist: 20, lohn: '40 Goldadmirale',
         text: 'Die Brücke bei Rohrdorf prüfen.', quelle: 'Vogt', glossar: ['Bodo'],
+        meilensteine: [{ name: 'Die Brücke ist geprüft', bedingung: 'Die Probefigur hat die Brücke bei Rohrdorf selbst gesehen und dem Vogt von Mühlfurt berichtet.', stufe: 'klein', ep: 150, status: 'offen' }],
         etappen: [{ text: 'Beim Schwarzen Weiher brennen nachts Lichter.', quelle: 'Bodo' }] }
     ],
     wort: [{ an: 'Jost', text: 'Ihn nicht zu verraten.', status: 'gehalten' }]
@@ -98,6 +100,12 @@ var faelle = {
     'Wort an jemanden, den es nicht gibt': function (d) { d.wort.push({ an: 'Hilmar', text: 'Ihn nicht zu verraten.', status: 'offen' }); },
     'unbelegter Auftragstext': function (d) { d.auftraege[0].text = 'Jost bewacht die Brücke bei Rohrdorf für den Wirt.'; },
     'ungültiger Status': function (d) { d.auftraege[0].status = 'geheim'; },
+    'offener Auftrag ohne Meilenstein mit Preis (Regelwerk 11.3)': function (d) { delete d.auftraege[0].meilensteine; },
+    'Meilenstein ohne Preis': function (d) { d.auftraege[0].meilensteine[0].ep = 0; },
+    'Meilenstein mit ungültiger Preisstufe': function (d) { d.auftraege[0].meilensteine[0].stufe = 'riesig'; },
+    'Meilenstein, dessen Bedingung die Spoilerdatei umschreibt': function (d) { d.auftraege[0].meilensteine[0].bedingung = 'Die Lichter am Weiher sind Laternen.'; },
+    'Meilenstein mit unbelegter Bedingung': function (d) { d.auftraege[0].meilensteine[0].bedingung = 'Jost hat die Brücke bei Rohrdorf für den Wirt geprüft.'; },
+    'Faden mit Meilenstein': function (d) { d.auftraege[0].art = 'faden'; },
     'Mond ohne Welttag': function (d) { delete d.welttag; },
     'ohne Spoilerdatei': 'ohneSpoiler'
   }
