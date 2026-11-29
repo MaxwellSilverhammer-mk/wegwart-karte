@@ -7,6 +7,10 @@
 # ob die Abschrift des Spielstands im Projekt vollständig ist, welche Zusagen offen sind und was aus dem Register
 # fällig ist. Was hier steht, gilt: Die Spielleitung sagt nichts zu, was fehlt.
 #
+# Gestartet wird immer die Datei von HEAD (der Clone holt HEAD); erst danach stellt sie den Stand ein. Liegen im
+# Projekt mehrere Regelwerke, gilt die höchste Fassung; hat das Projektabbild keins, kommen Regelwerk und Werkstatt
+# von HEAD als 00_regelwerk.md und 00_werkstatt.md in den Arbeitsordner.
+#
 #   sh start.sh [<Stand>] [--sitzung N] [--alle] [--ohne-netz] [--ohne-tests]
 #     <Stand>       der Commit (40 Zeichen); sonst aus dem Regelwerk im Projekt, sonst aus dem im Repository
 #     --sitzung N   die laufende Sitzung; sonst aus dem Kopf des Spielstands („nach Sitzung N“ heißt: jetzt N+1)
@@ -20,6 +24,23 @@
 summe() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -c1-64
   else shasum -a 256 "$1" | cut -c1-64; fi
+}
+
+# fassung <Datei> <Wort der Kopfzeile>: „4.11“ aus „**Version 4.11 · …“ oder „**Zum Regelwerk 4.11 · …“
+fassung() { sed -n "s/^\*\*$2 \([0-9][0-9]*\.[0-9][0-9]*\).*/\1/p" "$1" 2>/dev/null | head -1; }
+# rang <Fassung>: eine Zahl zum Vergleichen (4.9 vor 4.10)
+rang() { echo "${1:-0.0}" | awk -F. '{ printf "%d", $1 * 10000 + $2 }'; }
+# beste <Namensmuster> <Wort der Kopfzeile>: unter mehreren Dateien des Projekts die mit der höchsten Fassung.
+# Beim Umstieg liegen alte und neue nebeneinander, bis der Spieler die alten löscht (Werkstatt 22.5).
+beste() {
+  BESTE=""; BESTE_V=""; BESTE_ALLE=""; BESTE_N=0; _bk=-1
+  find "$PROJ" -maxdepth 3 -name "$1" 2>/dev/null | sort > "$ARBEIT/.start_dateien.$$"
+  while IFS= read -r _f; do
+    _v=$(fassung "$_f" "$2"); _k=$(rang "$_v")
+    BESTE_N=$((BESTE_N + 1)); BESTE_ALLE="${BESTE_ALLE:+$BESTE_ALLE, }${_v:-ohne Fassung}"
+    if [ "$_k" -gt "$_bk" ]; then _bk=$_k; BESTE="$_f"; BESTE_V="$_v"; fi
+  done < "$ARBEIT/.start_dateien.$$"
+  rm -f "$ARBEIT/.start_dateien.$$"
 }
 
 main() {
@@ -39,17 +60,32 @@ main() {
   echo "== Start (wegwart-karte) =="
 
   # ---- Projektdateien
-  REGEL=""; WERK=""
+  REGEL=""; WERK=""; RV=""; WV=""; RN=0; WN=0; RALLE=""; WALLE=""
   if [ -d "$PROJ" ]; then
-    REGEL=$(find "$PROJ" -maxdepth 3 -name '*00_regelwerk.md' 2>/dev/null | head -1)
-    WERK=$(find "$PROJ" -maxdepth 3 -name '*00_werkstatt.md' 2>/dev/null | head -1)
+    beste '*00_regelwerk.md' 'Version'; REGEL=$BESTE; RV=$BESTE_V; RN=$BESTE_N; RALLE=$BESTE_ALLE
+    beste '*00_werkstatt.md' 'Zum Regelwerk'; WERK=$BESTE; WV=$BESTE_V; WN=$BESTE_N; WALLE=$BESTE_ALLE
+  fi
+  # Die Texte im Repository gehören zu HEAD: Der Stand liegt einen Commit davor und trägt noch die alten. Darum
+  # jetzt lesen, bevor der Stand eingestellt wird. Hat das Projektabbild kein Regelwerk (etwa weil es aus der
+  # GitHub-Quelle kommt und dort nicht als Datei liegt), kommen beide Texte in den Arbeitsordner, nie eine ältere
+  # Fassung über eine neuere.
+  RREPO=""; ARBREGEL="$ARBEIT/00_regelwerk.md"; ARBWERK="$ARBEIT/00_werkstatt.md"; GEHOLT=0
+  [ -f "$HIER/docs/00_regelwerk.md" ] && RREPO=$(fassung "$HIER/docs/00_regelwerk.md" 'Version')
+  if [ -z "$REGEL" ] && [ -n "$RREPO" ] && [ -f "$HIER/docs/00_werkstatt.md" ]; then
+    if [ ! -f "$ARBREGEL" ] || [ "$(rang "$RREPO")" -ge "$(rang "$(fassung "$ARBREGEL" 'Version')")" ]; then
+      cp "$HIER/docs/00_regelwerk.md" "$ARBREGEL" && cp "$HIER/docs/00_werkstatt.md" "$ARBWERK" && GEHOLT=1
+    fi
   fi
 
-  # ---- Stand: Argument, sonst Regelwerk im Projekt, sonst Regelwerk im Repository
+  # ---- Stand: Argument, sonst Regelwerk im Projekt, sonst das aus dem Repository (im Arbeitsordner oder unter docs/)
   WOHER="Argument"
   muster='`{STAND}` = `[0-9a-f]\{40\}`'
   if [ -z "$STAND" ] && [ -n "$REGEL" ]; then
     STAND=$(grep -o "$muster" "$REGEL" | head -1 | grep -o '[0-9a-f]\{40\}'); WOHER="Regelwerk im Projekt"
+  fi
+  if [ -z "$STAND" ] && [ -z "$REGEL" ] && [ -f "$ARBREGEL" ]; then
+    STAND=$(grep -o "$muster" "$ARBREGEL" | head -1 | grep -o '[0-9a-f]\{40\}')
+    if [ "$GEHOLT" = 1 ]; then WOHER="Regelwerk im Repository"; else WOHER="Regelwerk im Arbeitsordner"; fi
   fi
   if [ -z "$STAND" ] && [ -f "$HIER/docs/00_regelwerk.md" ]; then
     STAND=$(grep -o "$muster" "$HIER/docs/00_regelwerk.md" | head -1 | grep -o '[0-9a-f]\{40\}'); WOHER="Regelwerk im Repository"
@@ -86,11 +122,17 @@ main() {
   # ---- Projekt: Fassungen, Abschrift, Spoilerdatei
   if [ ! -d "$PROJ" ]; then
     echo "Projekt: $PROJ gibt es nicht. Projektdateien mit project_read lesen; Abschrift, Zusagen und Register sind hier nicht prüfbar."
+    [ -f "$ARBREGEL" ] && echo "  Regelwerk $(fassung "$ARBREGEL" 'Version') und Werkstatt aus dem Repository liegen im Arbeitsordner: $ARBREGEL, $ARBWERK."
   else
-    RV=""; WV=""
-    [ -n "$REGEL" ] && RV=$(sed -n 's/^\*\*Version \([0-9.]*[0-9]\).*/\1/p' "$REGEL" | head -1)
-    [ -n "$WERK" ] && WV=$(sed -n 's/^\*\*Zum Regelwerk \([0-9.]*[0-9]\).*/\1/p' "$WERK" | head -1)
     echo "Projekt: Regelwerk ${RV:-fehlt}, Werkstatt ${WV:-fehlt} (Abbild vom Beginn des Chats)"
+    [ "$RN" -gt 1 ] && echo "  Im Projekt liegen $RN Regelwerke ($RALLE): Es gilt $RV; die älteren löscht der Spieler (Werkstatt 22.5)."
+    [ "$WN" -gt 1 ] && echo "  Im Projekt liegen $WN Werkstätten ($WALLE): Es gilt $WV; die älteren löscht der Spieler (Werkstatt 22.5)."
+    [ -n "$RV" ] && [ -n "$WV" ] && [ "$RV" != "$WV" ] && echo "  REGELWERK UND WERKSTATT PASSEN NICHT ZUSAMMEN ($RV und $WV): dem Spieler sagen, beide gehören zur selben Fassung."
+    if [ -z "$REGEL" ] && [ -f "$ARBREGEL" ]; then
+      echo "  Im Projektabbild liegt kein Regelwerk. Regelwerk $(fassung "$ARBREGEL" 'Version') und Werkstatt aus dem Repository liegen im Arbeitsordner: $ARBREGEL, $ARBWERK."
+    elif [ -n "$RV" ] && [ -n "$RREPO" ] && [ "$(rang "$RREPO")" -gt "$(rang "$RV")" ]; then
+      echo "  Im Repository liegt Regelwerk $RREPO, im Projekt $RV: dem Spieler sagen (Regelwerk 18); in der GitHub-Quelle des Projekts „Sync now“ (Regelwerk 22)."
+    fi
 
     VERZ=$(find "$PROJ" -maxdepth 3 -name '*02_spielstand_teile.md' 2>/dev/null | head -1)
     EINS=$(find "$PROJ" -maxdepth 3 -name '*02_spielstand.md' 2>/dev/null | head -1)

@@ -559,13 +559,13 @@ Die Prüfung und das Spielerbuch laufen in der Arbeitsumgebung der Spielleitung 
 git clone -q --depth 1 https://github.com/MaxwellSilverhammer-mk/wegwart-karte; sh wegwart-karte/start.sh
 ```
 
-`start.sh [<Stand>] [--sitzung N] [--alle] [--ohne-netz]` nimmt den Stand als erstes Argument, sonst liest es ihn aus dem Regelwerk des Projekts (`/mnt/project/…00_regelwerk.md`, die Stelle „`{STAND}` = …“), sonst aus `docs/00_regelwerk.md` im Repository; es holt ihn (`git fetch --depth 1 origin <Stand>`, `git checkout`) und sagt, ob er eingestellt ist. Dann meldet es in wenigen Zeilen:
+`start.sh [<Stand>] [--sitzung N] [--alle] [--ohne-netz]` nimmt den Stand als erstes Argument, sonst liest es ihn aus dem Regelwerk des Projekts (`/mnt/project/…00_regelwerk.md`, die Stelle „`{STAND}` = …“), sonst aus `docs/00_regelwerk.md` im Repository; es holt ihn (`git fetch --depth 1 origin <Stand>`, `git checkout`) und sagt, ob er eingestellt ist. Liegen im Projekt mehrere Regelwerke oder Werkstätten (beim Umstieg die alten neben den neuen), gilt je die höchste Fassung, und `start.sh` nennt die übrigen zum Löschen. Hat das Projektabbild kein Regelwerk, legt `start.sh` Regelwerk und Werkstatt aus dem Repository als `00_regelwerk.md` und `00_werkstatt.md` in den Arbeitsordner, bevor es den Stand einstellt: Der Stand liegt einen Commit vor den Texten und trägt noch die der Fassung davor. Eine neuere Fassung im Arbeitsordner überschreibt es dabei nie. Der Aufruf `sh wegwart-karte/start.sh` startet immer die Datei von HEAD; erst danach liegt im Ordner der Stand. Dann meldet es in wenigen Zeilen:
 
 | Zeile | Inhalt |
 |---|---|
 | `Stand:` | der eingestellte Commit und woher er stammt, oder „NICHT EINGESTELLT“ mit dem Handgriff |
 | `Werkzeuge:` | Node und wie viele Testdateien bestanden haben (die der Werkzeuge der Spielleitung; mit `--alle` auch die der Tische, rund eine Minute); gescheiterte beim Namen. Ohne Node: Es gilt die Wortregel |
-| `Projekt:` | die Fassungen von Regelwerk und Werkstatt im Projektabbild (das Abbild stammt vom Beginn des Chats) |
+| `Projekt:` | die Fassungen von Regelwerk und Werkstatt im Projektabbild (das Abbild stammt vom Beginn des Chats); dazu, wenn es zutrifft: mehrere Fassungen nebeneinander, Regelwerk und Werkstatt verschiedener Fassung, eine neuere Fassung im Repository, oder wo die Texte aus dem Repository im Arbeitsordner liegen |
 | `Abschrift:` | setzt die Teile des Spielstands nach dem Verzeichnis zu `./02_spielstand_projekt.md` zusammen und prüft jede Prüfsumme und die des Ganzen: „vollständig“ oder „HALB GESCHRIEBEN ODER VERALTET“ mit dem Teil, an dem es liegt. Liegt der Spielstand noch als ein Dokument im Projekt, sagt es das; liegt das alte Dokument noch neben den Teilen (oder die alte Spoilerdatei neben dem Zeiger), nennt es das zum Löschen |
 | `Spoilerdatei:` | ob im Projekt die Datei liegt oder nur der Zeiger (`claude/03_spoiler_zeiger.md`; Regelwerk 21.1) |
 | `Zusagen:` | jedes Dokument `claude/zusage_….md`, dessen erste Zeile nicht mit „Erledigt“ beginnt (Regelwerk 21.3) |
