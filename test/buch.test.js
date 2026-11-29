@@ -27,7 +27,7 @@ var gl = schreib('02_glossar.md', ['# Glossar Probefigur',
 ].join('\n'));
 var karte = schreib('02_karte.json', JSON.stringify({ titel: 'Probekarte', stand: 'Stand: Tag 3', orte: [{ id: 'eiche', name: 'Zur Alten Eiche', x: 7, y: 2, art: 'gasthaus', bekannt: 'gesehen' }], wege: [] }));
 var gepaeck = schreib('02_inventar.json', JSON.stringify({ titel: 'Gepäck', stand: 'Stand: Tag 3', traeger: [{ id: 'selbst', name: 'Probefigur', art: 'figur', dinge: [{ name: 'Wanderstab', art: 'werkzeug', kg: 1 }] }] }));
-var logbuch = schreib('02_questlog.json', JSON.stringify({ titel: 'Logbuch', stand: 'Stand: Tag 3', auftraege: [{ id: 'brief', titel: 'Der Brief des Vogts', status: 'offen' }] }));
+var logbuch = schreib('02_questlog.json', JSON.stringify({ titel: 'Logbuch', stand: 'Stand: Tag 3', auftraege: [{ id: 'brief', titel: 'Der Brief des Vogts', art: 'neben', status: 'offen', meilensteine: [{ name: 'Der Brief ist zugestellt', bedingung: 'Die Wirtin Bodil in Mühlfurt hält den Brief des Vogts in der Hand.', stufe: 'klein', ep: 75, status: 'offen' }] }] }));
 var ges = schreib('02_geschichte.md', '# Was bisher geschah\n\n### Sitzung 1, Tag 1\n- Aufbruch in der Hafenstadt.\n  > *Ein Brief: „Komm bald.“*\n\n### Sitzung 2, Tag 2\n- Bodo schenkt Bier aus.\n');
 
 /* ---------- Buch: hin und zurück ---------- */

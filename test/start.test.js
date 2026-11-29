@@ -1,0 +1,99 @@
+// start.sh, der erste Aufruf jedes Chats (Regelwerk 4.2 und 21.3, seit 4.11): Stand, Projekt, Abschrift, Zusagen, Register.
+// Erfundenes Projekt in einem Temp-Ordner; --ohne-netz und --ohne-tests, damit nichts geholt und nichts doppelt geprüft wird.
+'use strict';
+var path = require('path'), assert = require('assert'), fs = require('fs'), os = require('os'), cp = require('child_process');
+var WURZEL = path.join(__dirname, '..'), START = path.join(WURZEL, 'start.sh');
+var dir = fs.mkdtempSync(path.join(os.tmpdir(), 'start-')), proj = path.join(dir, 'projekt'), arbeit = path.join(dir, 'arbeit');
+fs.mkdirSync(proj); fs.mkdirSync(arbeit);
+var n = 0;
+function ok(name, f) { f(); n++; console.log('ok  ' + name); }
+function schreib(name, text) { fs.writeFileSync(path.join(proj, name), text); }
+function lauf(args, projekt) {
+  var r = cp.spawnSync('sh', [START, '--ohne-netz', '--ohne-tests'].concat(args || []), { encoding: 'utf8', cwd: arbeit, env: Object.assign({}, process.env, { OERIK_PROJEKT: projekt || proj, OERIK_ARBEIT: arbeit }) });
+  return r.stdout + r.stderr;
+}
+var STAND = '0123456789abcdef0123456789abcdef01234567';
+schreib('00_regelwerk.md', '# Oerik – Regelwerk der geteilten Welt\n\n**Version 4.11 · 1. Dezember 2026 · Weltenhüter: Max**\n\n- `{STAND}` ist der feste Commit. Seit 4.11 (Logbuch 1.1): `{STAND}` = `' + STAND + '`; davor seit 4.10 `a1c317e393e3b3edbcdb595c3ab59adc3462f248`.\n');
+schreib('claude_00_werkstatt.md', '# Oerik – Werkstatt der Spielleitung\n\n**Zum Regelwerk 4.11 · 1. Dezember 2026 · Weltenhüter: Max**\n');
+
+// Abschrift in Teilen, gebaut mit dem Buchbinder
+var kern = '# Spielstand der Probefigur nach Sitzung 18\n\nAdresse des Spielerbuchs: (erfunden)\n\n## Jetzt\n- Die Probefigur steht in Mühlfurt.\n\n## Inventar\n- Wanderstab 1 kg.\n- Brief des Vogts.\n\n## Karte\n- Mühlfurt, eine Stunde bis zur Furt.\n';
+var ablage = path.join(dir, 'ablage'), teile = path.join(dir, 'teile'); fs.mkdirSync(ablage);
+fs.writeFileSync(path.join(ablage, '02_spielstand.md'), kern);
+var b = cp.spawnSync(process.execPath, [path.join(WURZEL, 'seite', 'bauen.js'), '--projekt', path.join(ablage, '02_spielstand.md'), teile, '--grenze', '120'], { encoding: 'utf8' });
+assert.strictEqual(b.status, 0, b.stderr);
+fs.readdirSync(teile).forEach(function (f) { fs.copyFileSync(path.join(teile, f), path.join(proj, 'claude_' + f)); });
+var anzahl = fs.readdirSync(teile).length - 1;
+schreib('claude_03_spoiler_zeiger.md', 'Die Spoilerdatei dieser Figur liegt nur in der Ablage.\n');
+schreib('claude_zusage_2026-11-30_nachtrag.md', '# Zusage: 250 EP für das Haus in der Welle nachtragen\n- Datum: 2026-11-30\n');
+schreib('claude_zusage_2026-11-28_alt.md', 'Erledigt: Sitzung 18, im Kern unter EP\n\n# Zusage: Berichtigung des Datums\n');
+schreib('claude_massnahmen.md', '# Register · Probefigur\n\n## Maßnahmen\n\n' +
+  '| Nr | Feststellung | Grundursache | Maßnahmen | Ebene | Verantw. | Fällig | Nachweis | Wirksam wenn | Prüfung fällig | Urteil |\n|---|---|---|---|---|---|---|---|---|---|---|\n' +
+  '| R4 | Fehler ab Antwort 45 | Kontextlänge | Absprung ab 40 | Regelwerk | Spielleitung | 4.11 | Zähler | kein Chat über 40 | SE 19 | offen |\n' +
+  '| R5 | Zusage vergessen | kein Ort | Zusagen als Dokumente | Regelwerk | Spielleitung | 4.11 | Datei | 0 offene Zusagen | SE 18 | wirksam, 2026-11-29 |\n\n' +
+  '## Vorschläge\n\n| Nr | Vorschlag | offen seit | Entscheidung fällig | Entscheidung |\n|---|---|---|---|---|\n| V1 | Richtwert der Werkbank | S18 | SE 25 | offen |\n');
+
+var aus = lauf();
+ok('Stand: aus dem Regelwerk im Projekt, und ehrlich, wenn er nicht eingestellt ist', function () {
+  assert.ok(aus.indexOf('== Start (wegwart-karte) ==') === 0, aus);
+  assert.ok(aus.indexOf(STAND) >= 0 && aus.indexOf('aus: Regelwerk im Projekt') >= 0, aus);
+  assert.ok(aus.indexOf('Stand: NICHT EINGESTELLT') >= 0, 'der erfundene Commit liegt nicht auf der Platte');
+  var kopf = cp.spawnSync('git', ['-C', WURZEL, 'rev-parse', 'HEAD'], { encoding: 'utf8' });
+  if (kopf.status === 0 && /^[0-9a-f]{40}$/.test(kopf.stdout.trim())) {
+    var mit = lauf([kopf.stdout.trim()]);
+    assert.ok(mit.indexOf('Stand: ' + kopf.stdout.trim() + ' eingestellt (aus: Argument)') >= 0, mit);
+  }
+});
+
+ok('Projekt: Fassungen von Regelwerk und Werkstatt', function () {
+  assert.ok(aus.indexOf('Projekt: Regelwerk 4.11, Werkstatt 4.11') >= 0, aus);
+});
+
+ok('Abschrift: vollständig, zusammengesetzt und gleich der Hauptfassung', function () {
+  assert.ok(aus.indexOf('Abschrift: ' + anzahl + ' Teile, vollständig') >= 0, aus);
+  assert.strictEqual(fs.readFileSync(path.join(arbeit, '02_spielstand_projekt.md'), 'utf8'), kern);
+  assert.ok(aus.indexOf('Spoilerdatei: nur in der Ablage') >= 0, aus);
+});
+
+ok('Zusagen: Offene stehen da, Erledigte nicht', function () {
+  assert.ok(aus.indexOf('Zusagen: 1 OFFEN') >= 0 && aus.indexOf('claude_zusage_2026-11-30_nachtrag.md: # Zusage: 250 EP') >= 0, aus);
+  assert.ok(aus.indexOf('claude_zusage_2026-11-28_alt.md') < 0, aus);
+});
+
+ok('Register: Offenes mit Termin; fällig ist, was bis zur laufenden Sitzung ansteht', function () {
+  assert.ok(aus.indexOf('Register: 2 offen, davon 1 fällig (Sitzung 19)') >= 0, aus);
+  assert.ok(aus.indexOf('- Maßnahme R4: SE 19 · FÄLLIG') >= 0 && aus.indexOf('- Vorschlag V1: SE 25') >= 0 && aus.indexOf('V1: SE 25 · FÄLLIG') < 0, aus);
+  assert.ok(aus.indexOf('R5') < 0, 'eine geschlossene Maßnahme steht nicht da');
+  var spaeter = lauf(['--sitzung', '30']);
+  assert.ok(spaeter.indexOf('Register: 2 offen, davon 2 fällig (Sitzung 30)') >= 0, spaeter);
+});
+
+ok('Eine halb geschriebene Abschrift fällt auf', function () {
+  var p = path.join(proj, 'claude_02_spielstand_teil2.md'), alt = fs.readFileSync(p, 'utf8');
+  fs.writeFileSync(p, alt + '- nachträglich geändert\n');
+  var kaputt = lauf();
+  fs.writeFileSync(p, alt);
+  assert.ok(kaputt.indexOf('Abschrift: HALB GESCHRIEBEN ODER VERALTET') >= 0 && kaputt.indexOf('Teil 2 passt nicht zum Verzeichnis') >= 0, kaputt);
+});
+
+ok('Mitten im Umstieg: Die alten Dokumente neben Teilen und Zeiger nennt es zum Löschen', function () {
+  assert.ok(aus.indexOf('Daneben liegt noch') < 0, aus);
+  schreib('02_spielstand.md', kern); schreib('03_spielleitung_SPOILER.md', '# SPOILER\n');
+  var beides = lauf();
+  fs.unlinkSync(path.join(proj, '02_spielstand.md')); fs.unlinkSync(path.join(proj, '03_spielleitung_SPOILER.md'));
+  assert.ok(beides.indexOf('Abschrift: ' + anzahl + ' Teile, vollständig') >= 0, beides);
+  assert.ok(beides.indexOf('Daneben liegt noch das alte Dokument 02_spielstand.md') >= 0 && beides.indexOf('Daneben liegt noch das alte Dokument 03_spielleitung_SPOILER.md') >= 0, beides);
+});
+
+ok('Ohne Teile: ein Dokument; ohne Projekt: sagt es', function () {
+  var eins = path.join(dir, 'projekt-alt'); fs.mkdirSync(eins);
+  fs.writeFileSync(path.join(eins, '02_spielstand.md'), kern);
+  fs.writeFileSync(path.join(eins, '03_spielleitung_SPOILER.md'), '# SPOILER\n');
+  var a = lauf([], eins);
+  assert.ok(a.indexOf('Abschrift: ein Dokument (02_spielstand.md') >= 0 && a.indexOf('noch nicht in Teilen') >= 0, a);
+  assert.ok(a.indexOf('Spoilerdatei: im Projekt, kein Zeiger') >= 0 && a.indexOf('Zusagen: keine offen') >= 0 && a.indexOf('Register: keins') >= 0, a);
+  var ohne = lauf([], path.join(dir, 'gibt-es-nicht'));
+  assert.ok(ohne.indexOf('gibt es nicht') >= 0 && ohne.indexOf('Abschrift:') < 0, ohne);
+});
+
+console.log(n + ' Prüfungen bestanden.');

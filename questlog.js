@@ -1,6 +1,6 @@
 /*
  * Wegwart-Logbuch – Questlog für die geteilte Welt „Oerik“
- * Version 1.0
+ * Version 1.1 (Regelwerk 4.11: Meilensteine mit Preis, Gemeindeaufträge, Regelprüfung mit --pruefe)
  *
  * Aufruf in einem Visualizer-Widget:
  *   <h2 class="sr-only">Questlog: Probefigurs Logbuch</h2>
@@ -16,7 +16,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.0';
+  var VERSION = '1.1';
 
   /* ---------- Weltkalender (Regelwerk 8.1) ---------- */
   var MONATE = [['Patchwall', 28], ["Ready'reat", 28], ['Sunsebb', 28], ['Needfest', 7], ['Fireseek', 28], ['Readying', 28], ['Coldeven', 28],
@@ -60,21 +60,23 @@
     felder: {
       logbuch: { titel: 'text', stand: 'text', heute: 'zahl', frist: 'zahl', fristText: 'text', welttag: 'zahl', ep: 'zahlen', termine: 'termin[]', auftraege: 'auftrag[]', wort: 'wort[]' },
       termin: { tag: 'zahl', text: 'text', quelle: 'text', mond: 'mond' },
-      auftrag: { id: 'id', titel: 'text', art: 'auftragsart', status: 'status', von: 'text', frist: 'zahl', lohn: 'text', text: 'text', quelle: 'text', etappen: 'etappe[]', glossar: 'text[]' },
+      auftrag: { id: 'id', titel: 'text', art: 'auftragsart', status: 'status', von: 'text', fuer: 'text', frist: 'zahl', lohn: 'text', text: 'text', quelle: 'text', meilensteine: 'meilenstein[]', etappen: 'etappe[]', glossar: 'text[]' },
+      meilenstein: { name: 'text', bedingung: 'text', stufe: 'preisstufe', ep: 'zahl', status: 'meilensteinstatus', welttag: 'zahl', quelle: 'text' },
       etappe: { text: 'text', erledigt: 'ja', gescheitert: 'ja', notiz: 'text', quelle: 'text' },
       wort: { an: 'text', von: 'text', text: 'text', status: 'wortstatus' }
     },
     wahl: {
-      auftragsart: ['haupt', 'neben', 'faden', 'gefahr'], status: ['offen', 'erledigt', 'gescheitert', 'ruht'],
+      auftragsart: ['haupt', 'neben', 'gemeinde', 'faden', 'gefahr'], status: ['offen', 'erledigt', 'gescheitert', 'ruht'],
+      preisstufe: ['klein', 'mittel', 'gross'], meilensteinstatus: ['offen', 'erledigt', 'gescheitert', 'verfallen'],
       wortstatus: ['offen', 'gehalten', 'eingeloest', 'gebrochen'], mond: ['voll', 'dunkel', 'zunehmend', 'abnehmend']
     },
-    pflicht: { logbuch: ['titel', 'stand', 'heute', 'auftraege'], termin: ['tag', 'text'], auftrag: ['id', 'titel', 'art', 'status'], etappe: ['text'], wort: ['text', 'status'] },
+    pflicht: { logbuch: ['titel', 'stand', 'heute', 'auftraege'], termin: ['tag', 'text'], auftrag: ['id', 'titel', 'art', 'status'], meilenstein: ['name', 'stufe', 'ep', 'status'], etappe: ['text'], wort: ['text', 'status'] },
     namen: {},
     belege: {
       termin: { text: 0.7 }, auftrag: { text: 0.7, lohn: 0.7, von: 0.7 },
-      etappe: { text: 0.7, notiz: 0.7 }, wort: { text: 0.7 }
+      meilenstein: { bedingung: 0.7 }, etappe: { text: 0.7, notiz: 0.7 }, wort: { text: 0.7 }
     },
-    quellen: { termin: ['quelle'], auftrag: ['quelle', 'glossar'], etappe: ['quelle'], wort: ['an', 'von'] },
+    quellen: { termin: ['quelle'], auftrag: ['quelle', 'glossar', 'fuer'], meilenstein: ['quelle'], etappe: ['quelle'], wort: ['an', 'von'] },
     zahlen: { logbuch: ['heute', 'frist', 'welttag'], auftrag: ['frist'] }
   };
 
@@ -122,12 +124,13 @@
     var kurz = a.art === 'faden' || a.art === 'gefahr';
     var mehr = (!kurz && a.text) || a.quelle || (a.glossar && a.glossar.length);
     var h = '<article class="lbA ' + esc(a.art || 'neben') + (a.status !== 'offen' ? ' ' + esc(a.status) : '') + '">';
-    var marke = a.art === 'haupt' ? 'Hauptauftrag' : a.art === 'faden' ? 'Faden' : a.art === 'gefahr' ? 'Gefahr' : 'Nebenauftrag';
+    var marke = a.art === 'haupt' ? 'Hauptauftrag' : a.art === 'gemeinde' ? 'Gemeindeauftrag' : a.art === 'faden' ? 'Faden' : a.art === 'gefahr' ? 'Gefahr' : 'Nebenauftrag';
     if (a.status === 'erledigt') marke += ' · erledigt'; else if (a.status === 'gescheitert') marke += ' · gescheitert'; else if (a.status === 'ruht') marke += ' · ruht';
     if (mitMarke) h += '<p class="lbMarke">' + marke + '</p>';
     h += '<button type="button" class="lbTitel"' + (mehr ? ' aria-expanded="false" aria-controls="' + id + '"' : ' disabled') + '>' + (a.art === 'gefahr' ? ikon('skull', 18) + ' ' : '') + esc(a.titel) + (mehr ? '<i class="lbPlus" aria-hidden="true">+</i>' : '') + '</button>';
     if (kurz && a.text) h += '<p class="lbKurz">' + esc(a.text) + '</p>';
     var meta = [];
+    if (a.fuer) meta.push('für ' + esc(a.fuer));
     if (a.von) meta.push('von ' + esc(a.von));
     if (a.frist) meta.push('Frist Tag ' + zahl(a.frist));
     if (a.lohn) meta.push('Lohn: ' + esc(a.lohn));
@@ -138,6 +141,19 @@
       if (a.quelle) h += '<p class="lbKl">Woher: ' + esc(a.quelle) + '</p>';
       if (a.glossar && a.glossar.length) h += '<p class="lbGl">' + a.glossar.map(function (g) { return '<button type="button" class="lbK" data-glossar="' + esc(g) + '">Glossar ' + esc(g) + ' ↗</button>'; }).join('') + '</p>';
       h += '</div>';
+    }
+    // Meilensteine mit ihrem Preis (Regelwerk 11.3, seit 4.11); Etappen darunter sind Schritte ohne Preis
+    var ms = kurz ? [] : (a.meilensteine || []).filter(function (m) { return m && m.name; });
+    if (ms.length) {
+      h += '<ul class="lbE lbM">';
+      ms.forEach(function (m) {
+        var st = m.status === 'erledigt' ? 'ok' : (m.status === 'gescheitert' || m.status === 'verfallen') ? 'x' : 'offen';
+        h += '<li class="' + st + '">' + ikon(st === 'ok' ? 'check' : st === 'x' ? 'x' : 'flag', 17) + '<span>' + esc(m.name) +
+          (m.bedingung ? '<small>' + esc(m.bedingung) + '</small>' : '') + '</span>' +
+          (zahl(m.ep) > 0 ? '<b class="lbP">+' + tausend(zahl(m.ep)) + ' EP</b>' : '') +
+          '<span class="sr-only">' + (st === 'ok' ? ', erfüllt' : st === 'x' ? (m.status === 'verfallen' ? ', verfallen' : ', gescheitert') : ', offen') + '</span></li>';
+      });
+      h += '</ul>';
     }
     if (etappen.length) {
       h += '<ul class="lbE">';
@@ -169,7 +185,7 @@
     var auf = (D.auftraege || []).filter(function (a) { return a && a.titel; });
     var offen = auf.filter(function (a) { return a.status !== 'erledigt' && a.status !== 'gescheitert'; });
     var fertig = auf.filter(function (a) { return a.status === 'erledigt' || a.status === 'gescheitert'; });
-    var reihen = [['haupt', 'Hauptauftrag', 'Hauptaufträge'], ['neben', 'Nebenauftrag', 'Nebenaufträge'], ['gefahr', 'Gefahr', 'Gefahren'], ['faden', 'Faden', 'Offene Fäden']];
+    var reihen = [['haupt', 'Hauptauftrag', 'Hauptaufträge'], ['neben', 'Nebenauftrag', 'Nebenaufträge'], ['gemeinde', 'Gemeindeauftrag', 'Gemeindeaufträge'], ['gefahr', 'Gefahr', 'Gefahren'], ['faden', 'Faden', 'Offene Fäden']];
     var nr = 0;
     reihen.forEach(function (r) {
       var as = offen.filter(function (a) { return (a.art || 'neben') === r[0]; });
@@ -244,6 +260,7 @@
     '.lbE li.ok .ti{color:var(--ink)}',
     '.lbE li.x .ti{color:var(--rot)}',
     '.lbE small,.lbW small{display:block;font-style:italic;font-size:14px;color:var(--ink2)}',
+    '.lbM{margin-bottom:6px}.lbM li>span:first-of-type{flex:1 1 auto;min-width:0}.lbP{flex-shrink:0;white-space:nowrap;font-weight:600;font-size:15px;color:var(--ink)}.lbM li.x .lbP{font-weight:400;color:var(--ink2);text-decoration:line-through}',
     '.lbW li.gebrochen .ti{color:var(--rot)}',
     '.lb .lbK{all:unset;cursor:pointer;align-self:flex-start;font-family:inherit;font-size:15px;color:var(--ink);border:1px solid var(--rahmen);border-radius:6px;padding:2px 10px}',
     '.lb .lbK:hover{background:rgba(59,48,40,.07)}',
@@ -296,6 +313,68 @@
     return true;
   }
 
+  /* ---------- Aufträge und Preise (Regelwerk 11.3 und 4.5, seit 4.11) ---------- */
+  // Schwellen je Stufe (Regelwerk 12.2: leicht, mittel, schwer); dazu das EP-Tempo und die weiche Grenze (11.1)
+  var SCHWELLEN = { 1: [25, 50, 75], 2: [50, 100, 150], 3: [75, 150, 225], 4: [125, 250, 375], 5: [250, 500, 750], 6: [300, 600, 900],
+    7: [350, 750, 1100], 8: [450, 900, 1400], 9: [550, 1100, 1600], 10: [600, 1200, 1900], 11: [800, 1600, 2400], 12: [1000, 2000, 3000] };
+  var PREISSTUFEN = ['klein', 'mittel', 'gross'];
+  // Der Preis einer Preisstufe auf einer Stufe, so wie er gutgeschrieben wird
+  function preis(stufe, preisstufe) {
+    var s = SCHWELLEN[stufe], i = PREISSTUFEN.indexOf(preisstufe);
+    if (!s || i < 0) return 0;
+    return s[i] * (stufe <= 2 ? 3 : stufe <= 4 ? 2 : 1) / (stufe >= 10 ? 2 : 1);
+  }
+  var MIT_PREIS = { haupt: 1, neben: 1, gemeinde: 1 }, OHNE_PREIS = { faden: 'Faden', gefahr: 'Gefahr' };
+  // Prüft, was das Regelwerk für Aufträge verlangt. Fehler lehnen das Logbuch ab, Hinweise sieht die Spielleitung nach.
+  function regeln(D) {
+    var fehler = [], hinweise = [], offenMitPreis = 0;
+    var stufe = D && Array.isArray(D.ep) && typeof D.ep[2] === 'number' ? D.ep[2] - 1 : 0;   // ep: [Stand, Grenze, nächste Stufe]
+    ((D && D.auftraege) || []).forEach(function (a, i) {
+      if (!a || typeof a !== 'object') return;
+      var art = a.art || 'neben', wo = (OHNE_PREIS[art] || 'Auftrag') + ' „' + String(a.titel || a.id || i + 1) + '“';
+      var ms = Array.isArray(a.meilensteine) ? a.meilensteine.filter(function (m) { return m && typeof m === 'object'; }) : [];
+      var offen = a.status === 'offen' || a.status === 'ruht' || a.status === undefined;
+      if (OHNE_PREIS[art]) {
+        if (ms.length) fehler.push(wo + ': trägt einen Meilenstein. ' + (art === 'gefahr' ? 'Eine Gefahr' : 'Ein Faden') + ' bringt keine EP (Regelwerk 11.3): als Auftrag führen oder den Meilenstein streichen.');
+        return;
+      }
+      if (!MIT_PREIS[art]) return;   // eine unbekannte Art meldet die Prüfung der Felder
+      var mitPreis = ms.filter(function (m) { return typeof m.ep === 'number' && m.ep > 0; });
+      if (offen && !mitPreis.length) fehler.push(wo + ': kein Meilenstein mit Preis. Jeder offene Auftrag nennt mindestens einen (Regelwerk 11.3): Preis nennen oder als Faden führen.');
+      if (a.status === 'offen' && art !== 'haupt' && !a.fuer && mitPreis.length) offenMitPreis++;
+      if (a.fuer && art !== 'neben') hinweise.push(wo + ': „fuer“ steht nur bei einem Nebenauftrag, dem Ziel eines Gefährten (Regelwerk 16.4).');
+      ms.forEach(function (m, j) {
+        var mwo = wo + ' › Meilenstein „' + String(m.name || j + 1) + '“', mOffen = m.status === 'offen' || m.status === undefined;
+        if (typeof m.ep !== 'number' || !(m.ep > 0) || m.ep !== Math.round(m.ep)) fehler.push(mwo + ': „ep“ muss eine ganze Zahl über 0 sein, der genannte Preis.');
+        if (mOffen && offen && !(typeof m.bedingung === 'string' && m.bedingung.trim())) fehler.push(mwo + ': die Bedingung fehlt (was, wo, bis wann, woran erkennbar; Regelwerk 11.3).');
+        if (m.status === 'erledigt' && typeof m.welttag !== 'number') hinweise.push(mwo + ': erledigt, aber ohne „welttag“.');
+        // Der Preis gehört zu seiner Preisstufe, auf der heutigen Stufe der Figur oder einer früheren (ein genannter Preis bleibt)
+        if (stufe >= 1 && !a.fuer && typeof m.ep === 'number' && PREISSTUFEN.indexOf(m.stufe) >= 0) {
+          var passt = false;
+          for (var s = 1; s <= stufe; s++) if (preis(s, m.stufe) === m.ep) passt = true;
+          if (!passt) hinweise.push(mwo + ': ' + m.ep + ' EP ist für „' + m.stufe + '“ auf keiner Stufe bis ' + stufe + ' der Preis (auf Stufe ' + stufe + ' sind es ' + preis(stufe, m.stufe) + '; Regelwerk 11.3 und 12.2).');
+        }
+      });
+    });
+    if (offenMitPreis > 5) hinweise.push(offenMitPreis + ' offene Aufträge mit Preis neben dem Hauptauftrag: dem Spieler die Wahl vorlegen (Regelwerk 10.3).');
+    return { fehler: fehler, hinweise: hinweise };
+  }
+  // node questlog.js --pruefe <02_questlog.json | 02_questlog.md | tische.json>
+  function aufruf(args) {
+    var fs = require('fs');
+    if (args[0] !== '--pruefe' || !args[1]) { console.error('Aufruf: node questlog.js --pruefe <02_questlog.json>'); process.exit(2); }
+    var text, D, block;
+    try { text = fs.readFileSync(args[1], 'utf8'); } catch (e) { console.error(args[1] + ': nicht lesbar'); process.exit(2); }
+    block = /```json\s*([\s\S]*?)```/.exec(text);
+    try { D = JSON.parse(block ? block[1] : text); } catch (e2) { console.error(args[1] + ': kein gültiges JSON (' + e2.message + ')'); process.exit(2); }
+    if (D && D.logbuch && !D.auftraege) D = D.logbuch;   // tische.json des Spielerbuchs
+    var r = regeln(D);
+    r.hinweise.forEach(function (x) { console.log('Hinweis: ' + x); });
+    r.fehler.forEach(function (x) { console.log('FEHLER: ' + x); });
+    console.log(r.fehler.length ? 'ABGELEHNT: ' + r.fehler.length + ' Fehler bei Aufträgen und Preisen (Regelwerk 11.3).' : 'IN ORDNUNG: Aufträge und Preise (Regelwerk 11.3)' + (r.hinweise.length ? ', ' + r.hinweise.length + ' Hinweise.' : '.'));
+    process.exit(r.fehler.length ? 1 : 0);
+  }
+
   // Lore-Check für pruefen.js: Mond, Daten und Erfahrung gegen Weltkalender und Regelwerk
   var STUFEN = { 2: 300, 3: 900, 4: 2700, 5: 6500, 6: 14000, 7: 23000, 8: 34000, 9: 48000, 10: 64000, 11: 85000, 12: 100000, 13: 120000, 14: 140000 };
   var MONDWAHL = { voll: function (p) { return p === 0; }, dunkel: function (p) { return p === 14; }, abnehmend: function (p) { return p > 0 && p < 14; }, zunehmend: function (p) { return p > 14; } };
@@ -332,9 +411,13 @@
       var d = datum(D.welttag);
       if (h.nStand.indexOf(h.norm(d.monat)) < 0) hinweise.push('Datum: Heute ist laut Weltkalender ' + datumText(D.welttag) + '; der Spielstand nennt den ' + d.monat + ' nicht.');
     }
-    return { fehler: fehler, hinweise: hinweise };
+    var rg = regeln(D);
+    return { fehler: fehler.concat(rg.fehler), hinweise: hinweise.concat(rg.hinweise) };
   }
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = { zeichne: zeichne, SCHEMA: SCHEMA, zusatz: zusatz, datum: datum, datumText: datumText, mondPhase: mondPhase, mondName: mondName, version: VERSION };
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = { zeichne: zeichne, SCHEMA: SCHEMA, zusatz: zusatz, regeln: regeln, preis: preis, datum: datum, datumText: datumText, mondPhase: mondPhase, mondName: mondName, version: VERSION };
+    if (typeof require !== 'undefined' && require.main === module) aufruf(process.argv.slice(2));
+  }
   else (function warten(n) { if (!start() && n < 60) setTimeout(function () { warten(n + 1); }, 50); })(0);
 })();
