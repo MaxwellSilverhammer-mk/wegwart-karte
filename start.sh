@@ -124,7 +124,7 @@ main() {
     echo "Projekt: $PROJ gibt es nicht. Projektdateien mit project_read lesen; Abschrift, Zusagen und Register sind hier nicht prüfbar."
     [ -f "$ARBREGEL" ] && echo "  Regelwerk $(fassung "$ARBREGEL" 'Version') und Werkstatt aus dem Repository liegen im Arbeitsordner: $ARBREGEL, $ARBWERK."
   else
-    echo "Projekt: Regelwerk ${RV:-fehlt}, Werkstatt ${WV:-fehlt} (Abbild vom Beginn des Chats)"
+    echo "Projekt: Regelwerk ${RV:-fehlt}, Werkstatt ${WV:-fehlt} (Abbild des Projekts; es folgt dem Schreiben nicht sicher)"
     [ "$RN" -gt 1 ] && echo "  Im Projekt liegen $RN Regelwerke ($RALLE): Es gilt $RV; die älteren löscht der Spieler (Werkstatt 22.5)."
     [ "$WN" -gt 1 ] && echo "  Im Projekt liegen $WN Werkstätten ($WALLE): Es gilt $WV; die älteren löscht der Spieler (Werkstatt 22.5)."
     [ -n "$RV" ] && [ -n "$WV" ] && [ "$RV" != "$WV" ] && echo "  REGELWERK UND WERKSTATT PASSEN NICHT ZUSAMMEN ($RV und $WV): dem Spieler sagen, beide gehören zur selben Fassung."
