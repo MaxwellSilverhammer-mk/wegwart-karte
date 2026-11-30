@@ -8,10 +8,12 @@ fs.mkdirSync(proj); fs.mkdirSync(arbeit);
 var n = 0;
 function ok(name, f) { f(); n++; console.log('ok  ' + name); }
 function schreib(name, text) { fs.writeFileSync(path.join(proj, name), text); }
-function lauf(args, projekt) {
-  var r = cp.spawnSync('sh', [START, '--ohne-netz', '--ohne-tests'].concat(args || []), { encoding: 'utf8', cwd: arbeit, env: Object.assign({}, process.env, { OERIK_PROJEKT: projekt || proj, OERIK_ARBEIT: arbeit }) });
+function lauf(args, projekt, ordner) {
+  var r = cp.spawnSync('sh', [START, '--ohne-netz', '--ohne-tests'].concat(args || []), { encoding: 'utf8', cwd: ordner || arbeit, env: Object.assign({}, process.env, { OERIK_PROJEKT: projekt || proj, OERIK_ARBEIT: ordner || arbeit }) });
   return r.stdout + r.stderr;
 }
+function regelwerk(fassung, stand) { return '# Oerik – Regelwerk der geteilten Welt\n\n**Version ' + fassung + ' · 1. Dezember 2026 · Weltenhüter: Max**\n\n- `{STAND}` ist der feste Commit. Seit ' + fassung + ': `{STAND}` = `' + stand + '`.\n'; }
+function werkstatt(fassung) { return '# Oerik – Werkstatt der Spielleitung\n\n**Zum Regelwerk ' + fassung + ' · 1. Dezember 2026 · Weltenhüter: Max**\n'; }
 var STAND = '0123456789abcdef0123456789abcdef01234567';
 schreib('00_regelwerk.md', '# Oerik – Regelwerk der geteilten Welt\n\n**Version 4.11 · 1. Dezember 2026 · Weltenhüter: Max**\n\n- `{STAND}` ist der feste Commit. Seit 4.11 (Logbuch 1.1): `{STAND}` = `' + STAND + '`; davor seit 4.10 `a1c317e393e3b3edbcdb595c3ab59adc3462f248`.\n');
 schreib('claude_00_werkstatt.md', '# Oerik – Werkstatt der Spielleitung\n\n**Zum Regelwerk 4.11 · 1. Dezember 2026 · Weltenhüter: Max**\n');
@@ -94,6 +96,55 @@ ok('Ohne Teile: ein Dokument; ohne Projekt: sagt es', function () {
   assert.ok(a.indexOf('Spoilerdatei: im Projekt, kein Zeiger') >= 0 && a.indexOf('Zusagen: keine offen') >= 0 && a.indexOf('Register: keins') >= 0, a);
   var ohne = lauf([], path.join(dir, 'gibt-es-nicht'));
   assert.ok(ohne.indexOf('gibt es nicht') >= 0 && ohne.indexOf('Abschrift:') < 0, ohne);
+});
+
+ok('Beim Umstieg liegen alte und neue Texte nebeneinander: Es gilt die höchste Fassung, und start.sh sagt es', function () {
+  var zwei = path.join(dir, 'projekt-zwei'), ordner = path.join(dir, 'arbeit-zwei'); fs.mkdirSync(zwei); fs.mkdirSync(ordner);
+  var ALT = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', NEU = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+  fs.writeFileSync(path.join(zwei, '00_regelwerk.md'), regelwerk('4.9', ALT));          // der Name sortiert vor dem neuen
+  fs.writeFileSync(path.join(zwei, 'claude_00_werkstatt.md'), werkstatt('4.9'));
+  fs.writeFileSync(path.join(zwei, 'docs_00_regelwerk.md'), regelwerk('4.10', NEU));     // 4.10 ist höher als 4.9
+  fs.writeFileSync(path.join(zwei, 'docs_00_werkstatt.md'), werkstatt('4.10'));
+  var a = lauf([], zwei, ordner);
+  assert.ok(a.indexOf(NEU) >= 0 && a.indexOf(ALT) < 0 && a.indexOf('aus: Regelwerk im Projekt') >= 0, a);
+  assert.ok(a.indexOf('Projekt: Regelwerk 4.10, Werkstatt 4.10') >= 0, a);
+  assert.ok(a.indexOf('Im Projekt liegen 2 Regelwerke (4.9, 4.10): Es gilt 4.10') >= 0 && a.indexOf('Im Projekt liegen 2 Werkstätten (4.9, 4.10): Es gilt 4.10') >= 0, a);
+  assert.ok(!fs.existsSync(path.join(ordner, '00_regelwerk.md')), 'mit Regelwerk im Projekt kommt nichts in den Arbeitsordner');
+});
+
+ok('Regelwerk und Werkstatt verschiedener Fassung fallen auf', function () {
+  var schief = path.join(dir, 'projekt-schief'), ordner = path.join(dir, 'arbeit-schief'); fs.mkdirSync(schief); fs.mkdirSync(ordner);
+  fs.writeFileSync(path.join(schief, '00_regelwerk.md'), regelwerk('4.11', STAND));
+  fs.writeFileSync(path.join(schief, 'claude_00_werkstatt.md'), werkstatt('4.10'));
+  assert.ok(lauf([], schief, ordner).indexOf('REGELWERK UND WERKSTATT PASSEN NICHT ZUSAMMEN (4.11 und 4.10)') >= 0);
+});
+
+ok('Ohne Regelwerk im Projekt: Die Texte des Repositorys kommen in den Arbeitsordner, nie eine ältere über eine neuere', function () {
+  var docs = path.join(WURZEL, 'docs');
+  if (!fs.existsSync(path.join(docs, '00_regelwerk.md')) || !fs.existsSync(path.join(docs, '00_werkstatt.md'))) { console.log('    (docs/00_regelwerk.md liegt in diesem Stand noch nicht: übersprungen)'); return; }
+  var ohne = path.join(dir, 'projekt-ohne'), ordner = path.join(dir, 'arbeit-ohne'); fs.mkdirSync(ohne); fs.mkdirSync(ordner);
+  fs.writeFileSync(path.join(ohne, 'claude_02_notiz.md'), 'nur damit es den Ordner gibt\n');
+  var a = lauf([], ohne, ordner), text = fs.readFileSync(path.join(docs, '00_regelwerk.md'), 'utf8');
+  assert.ok(a.indexOf('aus: Regelwerk im Repository') >= 0 && a.indexOf('Projekt: Regelwerk fehlt, Werkstatt fehlt') >= 0, a);
+  assert.ok(a.indexOf('Im Projektabbild liegt kein Regelwerk.') >= 0 && a.indexOf('aus dem Repository liegen im Arbeitsordner') >= 0, a);
+  assert.strictEqual(fs.readFileSync(path.join(ordner, '00_regelwerk.md'), 'utf8'), text);
+  assert.strictEqual(fs.readFileSync(path.join(ordner, '00_werkstatt.md'), 'utf8'), fs.readFileSync(path.join(docs, '00_werkstatt.md'), 'utf8'));
+  // Ein zweiter Lauf, bei dem im Arbeitsordner schon eine neuere Fassung liegt: Sie bleibt, und ihr Stand gilt
+  var NEUER = 'cccccccccccccccccccccccccccccccccccccccc';
+  fs.writeFileSync(path.join(ordner, '00_regelwerk.md'), regelwerk('99.1', NEUER));
+  var b = lauf([], ohne, ordner);
+  assert.ok(b.indexOf(NEUER) >= 0 && b.indexOf('aus: Regelwerk im Arbeitsordner') >= 0, b);
+  assert.ok(fs.readFileSync(path.join(ordner, '00_regelwerk.md'), 'utf8').indexOf('Version 99.1') >= 0, 'die neuere Fassung im Arbeitsordner ist überschrieben worden');
+});
+
+ok('Ist das Repository weiter als das Projekt, sagt start.sh es', function () {
+  var docs = path.join(WURZEL, 'docs', '00_regelwerk.md');
+  if (!fs.existsSync(docs)) { console.log('    (docs/00_regelwerk.md liegt in diesem Stand noch nicht: übersprungen)'); return; }
+  var altes = path.join(dir, 'projekt-altes'), ordner = path.join(dir, 'arbeit-altes'); fs.mkdirSync(altes); fs.mkdirSync(ordner);
+  fs.writeFileSync(path.join(altes, '00_regelwerk.md'), regelwerk('1.0', STAND));
+  fs.writeFileSync(path.join(altes, 'claude_00_werkstatt.md'), werkstatt('1.0'));
+  var a = lauf([], altes, ordner);
+  assert.ok(/Im Repository liegt Regelwerk \d+\.\d+, im Projekt 1\.0: dem Spieler sagen/.test(a), a);
 });
 
 console.log(n + ' Prüfungen bestanden.');
