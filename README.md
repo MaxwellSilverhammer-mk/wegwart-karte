@@ -14,7 +14,7 @@ Pergament-Tische für die geteilte Welt „Oerik“ (Greyhawk, Kontinent Oerik a
 - **Antwortprüfung** (`antwort.js`, nur bei der Spielleitung): prüft eine fertige Antwort vor dem Absenden auf die Form nach Regelwerk 3 und auf das, was sich aus den Daten entscheiden lässt: Tarnname, Termine, Tote, Abwesende, Geschlecht, Anrede, 🎭 und Spoiler (Abschnitt „Antwortprüfung“).
 - **Glossar** (`glossar.js`): alle Schlüsselwörter nach Personen, Gruppen, Orten, Dingen und Gerüchten, mit dem, was die Figur weiß, Posten für Posten mit Herkunft und Welttag, aus `02_glossar.md`, dem Glossar-Abschnitt des Spielstands in eigener Datei (Abschnitt „Glossar“). Die Knöpfe „Glossar … ↗“ der anderen Tische führen hierher. Dieselbe Datei füllt das Glossar im Spielerbuch.
 - **Spielerbuch** (`seite/buch.html`, gebaut mit `seite/bauen.js`): eine Seite je Figur, ein Artefakt aus Dateien, mit Glossar, Logbuch, Gepäck, Karte und „Was bisher geschah“; die Tische sind eingebaut. Daneben die **Ablage** der Spielleitung (`seite/ablage.html`), ein zweites, nie geteiltes Artefakt (Abschnitt „Das Spielerbuch und die Ablage“).
-- **Start** (`start.sh`, nur bei der Spielleitung): der erste Aufruf jedes Chats; stellt den Stand ein, probiert die Werkzeuge und meldet, ob die Abschrift des Spielstands im Projekt vollständig ist, welche Zusagen offen sind und was aus dem Register fällig ist (Abschnitt „Werkzeuge holen“).
+- **Start** (`start.sh`, nur bei der Spielleitung): der erste Aufruf einer Sitzung; liest nur, prüft den Stand, probiert die Werkzeuge erst mit `--tests` und meldet, ob die Abschrift des Spielstands im Projekt vollständig ist, welche Zusagen offen sind und was aus dem Register fällig ist (Abschnitt „Werkzeuge holen“).
 - **Wissensbuch** (`wissensbuch.js`, nur Prüfung): Wer weiß was im Revier, Figur für Figur mit Herkunft und Welttag, als `wissensbuch.md` in der Ablage oder als Abschnitt der Spoilerdatei; die Prüfung sperrt Wissen ohne Weg (Abschnitt „Wissensbuch“).
 
 ## Aufruf
@@ -553,22 +553,25 @@ Jede dieser Sperren hat schon eine Runde gekostet; wer sie kennt, schreibt gleic
 
 ## Werkzeuge holen
 
-Die Prüfung und das Spielerbuch laufen in der Arbeitsumgebung der Spielleitung (Node), im Stand `tische_stand` aus der Weltchronik. Seit Regelwerk 4.11 ist der erste Aufruf jedes Chats (Regelwerk 4.2 und 21.3):
+Die Prüfung und das Spielerbuch laufen in der Arbeitsumgebung der Spielleitung (Node), im Stand `tische_stand` aus der Weltchronik. Seit Regelwerk 4.11 ist das der erste Aufruf einer Sitzung (Regelwerk 4.2 und 21.3; seit dem 13.12.2026 mit festem Stand, bevor etwas läuft, und erst, wenn der Spieler die Sitzung beginnt):
 
 ```sh
-git clone -q --depth 1 https://github.com/MaxwellSilverhammer-mk/wegwart-karte; sh wegwart-karte/start.sh
+git clone -q --depth 1 https://github.com/MaxwellSilverhammer-mk/wegwart-karte;
+git -C wegwart-karte fetch -q --depth 1 origin 47e152402f157b397f628bf3be7298e744bb82c0 \
+  && git -C wegwart-karte checkout -q 47e152402f157b397f628bf3be7298e744bb82c0 \
+  && sh wegwart-karte/start.sh
 ```
 
-`start.sh [<Stand>] [--sitzung N] [--alle] [--ohne-netz]` nimmt den Stand als erstes Argument, sonst liest es ihn aus dem Regelwerk des Projekts (`/mnt/project/…00_regelwerk.md`, die Stelle „`{STAND}` = …“), sonst aus `docs/00_regelwerk.md` im Repository; es holt ihn (`git fetch --depth 1 origin <Stand>`, `git checkout`) und sagt, ob er eingestellt ist. Liegen im Projekt mehrere Regelwerke oder Werkstätten (beim Umstieg die alten neben den neuen), gilt je die höchste Fassung, und `start.sh` nennt die übrigen zum Löschen. Hat das Projektabbild kein Regelwerk, legt `start.sh` Regelwerk und Werkstatt aus dem Repository als `00_regelwerk.md` und `00_werkstatt.md` in den Arbeitsordner, bevor es den Stand einstellt: Der Stand liegt einen Commit vor den Texten und trägt noch die der Fassung davor. Eine neuere Fassung im Arbeitsordner überschreibt es dabei nie. Der Aufruf `sh wegwart-karte/start.sh` startet immer die Datei von HEAD; erst danach liegt im Ordner der Stand. Dann meldet es in wenigen Zeilen:
+`start.sh [<Stand>] [--sitzung N] [--tests] [--alle] [--ohne-netz]` liest nur und probiert die Werkzeuge erst mit `--tests` (einmal je Sitzung vor ihrem ersten Gebrauch: `sh wegwart-karte/start.sh --ohne-netz --tests`). Es nimmt den Stand als erstes Argument, sonst liest es ihn aus dem Regelwerk des Projekts (`/mnt/project/…00_regelwerk.md`, die Stelle „`{STAND}` = …“), sonst aus `docs/00_regelwerk.md` im Repository; es holt ihn (`git fetch --depth 1 origin <Stand>`, `git checkout`) und sagt, ob er eingestellt ist. Liegen im Projekt mehrere Regelwerke oder Werkstätten (beim Umstieg die alten neben den neuen), gilt je die höchste Fassung, und `start.sh` nennt die übrigen zum Löschen. Hat das Projektabbild kein Regelwerk, legt `start.sh` Regelwerk und Werkstatt von main (mit `git show` gelesen, nichts davon läuft; ohne Netz aus dem Klon) als `00_regelwerk.md` und `00_werkstatt.md` in den Arbeitsordner, bevor es den Stand einstellt: Der Stand liegt einen Commit vor den Texten und trägt noch die der Fassung davor. Eine neuere Fassung im Arbeitsordner überschreibt es dabei nie. Mit dem Aufruf oben liegt der Stand schon im Ordner, bevor `start.sh` läuft; der alte Aufruf ohne Commit startet die Datei von HEAD, die den Stand danach einstellt. Ist das Projektabbild leer (keine Datei außer `.in_memory`), meldet es Abschrift, Spoilerdatei, Zusagen und Register als UNBEKANNT, nie als „keine“. Sonst meldet es in wenigen Zeilen:
 
 | Zeile | Inhalt |
 |---|---|
 | `Stand:` | der eingestellte Commit und woher er stammt, oder „NICHT EINGESTELLT“ mit dem Handgriff |
-| `Werkzeuge:` | Node und wie viele Testdateien bestanden haben (die der Werkzeuge der Spielleitung; mit `--alle` auch die der Tische, rund eine Minute); gescheiterte beim Namen. Ohne Node: Es gilt die Wortregel |
+| `Werkzeuge:` | Node; mit `--tests`, wie viele Testdateien bestanden haben (die der Werkzeuge der Spielleitung; mit `--alle` auch die der Tische, rund eine Minute), gescheiterte beim Namen, sonst „nicht probiert“ mit dem Handgriff. Ohne Node: Es gilt die Wortregel |
 | `Projekt:` | die Fassungen von Regelwerk und Werkstatt im Projektabbild (es folgt dem Schreiben nicht sicher, und Dateien aus der GitHub-Quelle eines Projekts liegen dort nicht); dazu, wenn es zutrifft: mehrere Fassungen nebeneinander, Regelwerk und Werkstatt verschiedener Fassung, eine neuere Fassung im Repository, oder wo die Texte aus dem Repository im Arbeitsordner liegen |
 | `Abschrift:` | setzt die Teile des Spielstands nach dem Verzeichnis zu `./02_spielstand_projekt.md` zusammen und prüft jede Prüfsumme und die des Ganzen: „vollständig“ oder „HALB GESCHRIEBEN ODER VERALTET“ mit dem Teil, an dem es liegt. Liegt der Spielstand noch als ein Dokument im Projekt, sagt es das; liegt das alte Dokument noch neben den Teilen (oder die alte Spoilerdatei neben dem Zeiger), nennt es das zum Löschen |
 | `Spoilerdatei:` | ob im Projekt die Datei liegt oder nur der Zeiger (`claude/03_spoiler_zeiger.md`; Regelwerk 21.1) |
-| `Zusagen:` | jedes Dokument `claude/zusage_….md`, dessen erste Zeile nicht mit „Erledigt“ beginnt (Regelwerk 21.3) |
+| `Zusagen:` | jedes Dokument `claude/zusage_….md` (auch in Unterordnern), dessen erste Zeile nicht mit „Erledigt“ beginnt (Regelwerk 21.3) |
 | `Register:` | aus `claude/massnahmen.md` (Werkstatt 21.9) jede Maßnahme und jeder Vorschlag, bei denen unter „Urteil“ oder „Entscheidung“ noch „offen“ steht, mit dem Termin aus der Spalte „… fällig“; „FÄLLIG“, wenn der Termin („SE 19“) die laufende Sitzung erreicht hat. Die Sitzung nimmt es aus dem Kopf des Spielstands („nach Sitzung 18“ heißt: jetzt 19) oder aus `--sitzung` |
 
 Was dort als fehlend steht, sagt die Spielleitung nicht zu. `OERIK_PROJEKT` und `OERIK_ARBEIT` setzen einen anderen Projekt- und Arbeitsordner (für `test/start.test.js`). Von Hand geht es wie bisher:

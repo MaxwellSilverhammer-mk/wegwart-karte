@@ -1,5 +1,6 @@
-// start.sh, der erste Aufruf jedes Chats (Regelwerk 4.2 und 21.3, seit 4.11): Stand, Projekt, Abschrift, Zusagen, Register.
-// Erfundenes Projekt in einem Temp-Ordner; --ohne-netz und --ohne-tests, damit nichts geholt und nichts doppelt geprüft wird.
+// start.sh, der erste Aufruf einer Sitzung (Regelwerk 4.2 und 21.3, seit 4.11): Stand, Projekt, Abschrift, Zusagen, Register.
+// Erfundenes Projekt in einem Temp-Ordner; --ohne-netz, damit nichts geholt wird. Die Werkzeuge probiert start.sh
+// seit dem 13.12.2026 nur mit --tests; --ohne-tests bleibt erlaubt und ändert nichts.
 'use strict';
 var path = require('path'), assert = require('assert'), fs = require('fs'), os = require('os'), cp = require('child_process');
 var WURZEL = path.join(__dirname, '..'), START = path.join(WURZEL, 'start.sh');
@@ -145,6 +146,47 @@ ok('Ist das Repository weiter als das Projekt, sagt start.sh es', function () {
   fs.writeFileSync(path.join(altes, 'claude_00_werkstatt.md'), werkstatt('1.0'));
   var a = lauf([], altes, ordner);
   assert.ok(/Im Repository liegt Regelwerk \d+\.\d+, im Projekt 1\.0: dem Spieler sagen/.test(a), a);
+});
+
+ok('Ohne --tests probiert start.sh nichts und sagt, wie es geht (seit 13.12.2026)', function () {
+  var r = cp.spawnSync('sh', [START, '--ohne-netz'], { encoding: 'utf8', cwd: arbeit, env: Object.assign({}, process.env, { OERIK_PROJEKT: proj, OERIK_ARBEIT: arbeit }) });
+  var a = r.stdout + r.stderr;
+  assert.ok(/Werkzeuge: (Node .*, nicht probiert\. Vor dem ersten Gebrauch in der Sitzung: sh wegwart-karte\/start\.sh --ohne-netz --tests|KEIN NODE)/.test(a), a);
+  assert.ok(a.indexOf('Testdateien bestanden') < 0, a);
+  assert.ok(aus.indexOf('unbekanntes Argument') < 0, '--ohne-tests ist weiter erlaubt');
+});
+
+ok('Ein leeres Projektabbild meldet „unbekannt“, nie „keine“ (seit 13.12.2026)', function () {
+  [['projekt-leer', []], ['projekt-merk', ['.in_memory']]].forEach(function (fall) {
+    var leer = path.join(dir, fall[0]), ordner = path.join(dir, 'arbeit-' + fall[0]); fs.mkdirSync(leer); fs.mkdirSync(ordner);
+    fall[1].forEach(function (f) { fs.writeFileSync(path.join(leer, f), ''); });
+    var a = lauf([], leer, ordner);
+    assert.ok(a.indexOf('ist leer') >= 0 && a.indexOf('UNBEKANNT') >= 0, a);
+    ['Abschrift:', 'Zusagen: keine', 'Register: keins', 'kein Spielstand'].forEach(function (falsch) { assert.ok(a.indexOf(falsch) < 0, fall[0] + ': „' + falsch + '“ in\n' + a); });
+  });
+});
+
+ok('Zusagen werden auch in Unterordnern gefunden, wie alles andere (seit 13.12.2026)', function () {
+  var tief = path.join(dir, 'projekt-tief'), ordner = path.join(dir, 'arbeit-tief'); fs.mkdirSync(path.join(tief, 'claude'), { recursive: true }); fs.mkdirSync(ordner);
+  fs.writeFileSync(path.join(tief, '02_spielstand.md'), kern);
+  fs.writeFileSync(path.join(tief, 'claude', 'zusage_2026-12-13_tief.md'), '# Zusage: im Unterordner\n');
+  var a = lauf([], tief, ordner);
+  assert.ok(a.indexOf('Zusagen: 1 OFFEN') >= 0 && a.indexOf('zusage_2026-12-13_tief.md: # Zusage: im Unterordner') >= 0, a);
+});
+
+ok('Hat der Aufruf den Stand eingestellt (losgelöster HEAD), wechselt start.sh ihn nicht (seit 13.12.2026)', function () {
+  function git(args) { return cp.spawnSync('git', ['-C', WURZEL].concat(args), { encoding: 'utf8' }); }
+  var kopf = git(['rev-parse', 'HEAD']);
+  if (kopf.status !== 0) { console.log('    (kein git-Klon: übersprungen)'); return; }
+  var baum = path.join(dir, 'losgeloest');
+  if (git(['worktree', 'add', '-q', '--detach', baum, 'HEAD']).status !== 0) { console.log('    (kein Arbeitsbaum möglich: übersprungen)'); return; }
+  try {
+    fs.copyFileSync(START, path.join(baum, 'start.sh'));   // die Fassung, die geprüft wird, nicht die des Commits
+    var r = cp.spawnSync('sh', [path.join(baum, 'start.sh')], { encoding: 'utf8', cwd: arbeit, env: Object.assign({}, process.env, { OERIK_PROJEKT: proj, OERIK_ARBEIT: arbeit }) });
+    var a = r.stdout + r.stderr, ist = kopf.stdout.trim();
+    assert.ok(a.indexOf('Stand: ' + ist + ' eingestellt (vom Aufruf). Das Regelwerk (Regelwerk im Projekt) nennt ' + STAND) >= 0, a);
+    assert.strictEqual(cp.spawnSync('git', ['-C', baum, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim(), ist, 'der Stand ist gewechselt worden');
+  } finally { git(['worktree', 'remove', '--force', baum]); }
 });
 
 console.log(n + ' Prüfungen bestanden.');

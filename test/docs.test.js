@@ -54,9 +54,11 @@ ok('Was Regelwerk 4.2 und die Vorlage als Werkzeug nennen, gibt es', function ()
   ['pruefen.js', 'glossar.js', 'szene.js', 'antwort.js', 'buehne.js', 'kacheln.js', 'questlog.js', 'seite/bauen.js', 'start.sh'].forEach(function (f) {
     assert.ok(fs.existsSync(path.join(WURZEL, f)), f + ' fehlt');
   });
-  var aufruf = 'git clone -q --depth 1 https://github.com/MaxwellSilverhammer-mk/wegwart-karte; sh wegwart-karte/start.sh';
-  assert.ok(lies(rw[0]).indexOf(aufruf) >= 0, 'das Regelwerk nennt den ersten Aufruf nicht');
-  assert.ok(lies('vorlage-projektanweisungen.md').indexOf(aufruf) >= 0, 'die Vorlage nennt den ersten Aufruf nicht');
+  // Seit dem 13.12.2026 stellt der Aufruf den Stand ein, bevor etwas läuft: Regelwerk und Vorlage nennen ihn mit {STAND}
+  var aufruf = 'git clone -q --depth 1 https://github.com/MaxwellSilverhammer-mk/wegwart-karte; git -C wegwart-karte fetch -q --depth 1 origin ' + stand +
+    ' && git -C wegwart-karte checkout -q ' + stand + ' && sh wegwart-karte/start.sh';
+  assert.ok(lies(rw[0]).indexOf(aufruf) >= 0, 'das Regelwerk nennt den ersten Aufruf mit dem Stand ' + stand.slice(0, 12) + ' nicht');
+  assert.ok(lies('vorlage-projektanweisungen.md').indexOf(aufruf) >= 0, 'die Vorlage nennt den ersten Aufruf mit dem Stand ' + stand.slice(0, 12) + ' nicht');
 });
 
 ok('start.sh findet den Stand im Regelwerk des Repositorys, wenn das Projekt keins hat', function () {
