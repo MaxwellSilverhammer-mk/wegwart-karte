@@ -1,22 +1,25 @@
 #!/bin/sh
-# start.sh – der erste Aufruf jedes Chats (Regelwerk 4.2 und 21.3, seit 4.11)
+# start.sh – der erste Aufruf einer Sitzung (Regelwerk 4.2 und 21.3, seit 4.11; berichtigt am 13.12.2026)
 #
-#   git clone -q --depth 1 https://github.com/MaxwellSilverhammer-mk/wegwart-karte; sh wegwart-karte/start.sh
+#   git clone -q --depth 1 https://github.com/MaxwellSilverhammer-mk/wegwart-karte; git -C wegwart-karte fetch -q --depth 1 origin <Stand> && git -C wegwart-karte checkout -q <Stand> && sh wegwart-karte/start.sh
 #
-# Stellt den gültigen Stand der Tische ein, probiert die Werkzeuge und meldet in wenigen Zeilen, was dieser Chat kann,
-# ob die Abschrift des Spielstands im Projekt vollständig ist, welche Zusagen offen sind und was aus dem Register
-# fällig ist. Was hier steht, gilt: Die Spielleitung sagt nichts zu, was fehlt.
+# Liest nur: stellt den gültigen Stand der Tische ein und meldet in wenigen Zeilen, was dieser Chat kann, ob die
+# Abschrift des Spielstands im Projekt vollständig ist, welche Zusagen offen sind und was aus dem Register fällig ist.
+# Was hier steht, gilt: Die Spielleitung sagt nichts zu, was fehlt. Die Werkzeuge probiert es erst mit --tests, vor
+# ihrem ersten Gebrauch in der Sitzung oder auf Wunsch des Spielers (seit dem 13.12.2026).
 #
-# Gestartet wird immer die Datei von HEAD (der Clone holt HEAD); erst danach stellt sie den Stand ein. Liegen im
+# Der Aufruf oben stellt den Stand ein, bevor etwas läuft: So läuft nie Code von einem ungeprüften Stand. Mit dem
+# alten Aufruf ohne <Stand> läuft die Datei von HEAD und stellt den Stand danach selbst ein. Liegen im
 # Projekt mehrere Regelwerke, gilt die höchste Fassung; hat das Projektabbild keins, kommen Regelwerk und Werkstatt
 # von HEAD als 00_regelwerk.md und 00_werkstatt.md in den Arbeitsordner.
 #
-#   sh start.sh [<Stand>] [--sitzung N] [--alle] [--ohne-netz] [--ohne-tests]
+#   sh start.sh [<Stand>] [--sitzung N] [--tests] [--alle] [--ohne-netz]
 #     <Stand>       der Commit (40 Zeichen); sonst aus dem Regelwerk im Projekt, sonst aus dem im Repository
 #     --sitzung N   die laufende Sitzung; sonst aus dem Kopf des Spielstands („nach Sitzung N“ heißt: jetzt N+1)
-#     --alle        alle Tests laufen lassen, auch die der Tische (rund eine Minute)
+#     --tests       die Werkzeuge probieren (die Testdateien der Prüfwerkzeuge, wenige Sekunden)
+#     --alle        alle Tests laufen lassen, auch die der Tische (rund eine Minute); schließt --tests ein
 #     --ohne-netz   nichts holen: der Stand bleibt, wie er auf der Platte liegt
-#     --ohne-tests  die Werkzeuge nicht probieren (nur für den Test dieses Skripts)
+#     --ohne-tests  wie ohne --tests (bis 13.12.2026 der Schalter, die Tests auszulassen; bleibt erlaubt)
 #   Umgebung: OERIK_PROJEKT (sonst /mnt/project), OERIK_ARBEIT (sonst der Ordner, aus dem gerufen wird)
 #
 # Alles steht in einer Funktion, damit das Skript ganz gelesen ist, bevor es den Stand wechselt.
@@ -47,13 +50,14 @@ main() {
   HIER=$(cd "$(dirname "$0")" && pwd)
   ARBEIT=${OERIK_ARBEIT:-$(pwd)}
   PROJ=${OERIK_PROJEKT:-/mnt/project}
-  STAND=""; SITZUNG=""; ALLE=0; NETZ=1; TESTS=1
+  STAND=""; SITZUNG=""; ALLE=0; NETZ=1; TESTS=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --sitzung) SITZUNG="$2"; shift; [ $# -gt 0 ] && shift ;;
-      --alle) ALLE=1; shift ;;
+      --tests) TESTS=1; shift ;;
+      --alle) ALLE=1; TESTS=1; shift ;;
       --ohne-netz) NETZ=0; shift ;;
-      --ohne-tests) TESTS=0; shift ;;
+      --ohne-tests) shift ;;
       *) if echo "$1" | grep -Eq '^[0-9a-f]{40}$'; then STAND="$1"; else echo "start.sh: unbekanntes Argument „$1“" >&2; fi; shift ;;
     esac
   done
@@ -69,13 +73,22 @@ main() {
   # jetzt lesen, bevor der Stand eingestellt wird. Hat das Projektabbild kein Regelwerk (etwa weil es aus der
   # GitHub-Quelle kommt und dort nicht als Datei liegt), kommen beide Texte in den Arbeitsordner, nie eine ältere
   # Fassung über eine neuere.
+  # Ist der Klon schon auf den Stand gestellt (der Aufruf mit <Stand>), tragen seine Texte die Fassung davor. Dann
+  # kommen die Texte von main: nur gelesen mit git show, nichts davon läuft (seit dem 13.12.2026).
+  TEXTE="$HIER/docs"; MAIN=""
+  if [ "$NETZ" = 1 ] && command -v git >/dev/null 2>&1 && [ -e "$HIER/.git" ] && git -C "$HIER" fetch -q --depth 1 origin main 2>/dev/null; then
+    MAIN="$ARBEIT/.start_main.$$"; mkdir -p "$MAIN"
+    if git -C "$HIER" show FETCH_HEAD:docs/00_regelwerk.md > "$MAIN/00_regelwerk.md" 2>/dev/null \
+       && git -C "$HIER" show FETCH_HEAD:docs/00_werkstatt.md > "$MAIN/00_werkstatt.md" 2>/dev/null; then TEXTE="$MAIN"; fi
+  fi
   RREPO=""; ARBREGEL="$ARBEIT/00_regelwerk.md"; ARBWERK="$ARBEIT/00_werkstatt.md"; GEHOLT=0
-  [ -f "$HIER/docs/00_regelwerk.md" ] && RREPO=$(fassung "$HIER/docs/00_regelwerk.md" 'Version')
-  if [ -z "$REGEL" ] && [ -n "$RREPO" ] && [ -f "$HIER/docs/00_werkstatt.md" ]; then
+  [ -f "$TEXTE/00_regelwerk.md" ] && RREPO=$(fassung "$TEXTE/00_regelwerk.md" 'Version')
+  if [ -z "$REGEL" ] && [ -n "$RREPO" ] && [ -f "$TEXTE/00_werkstatt.md" ]; then
     if [ ! -f "$ARBREGEL" ] || [ "$(rang "$RREPO")" -ge "$(rang "$(fassung "$ARBREGEL" 'Version')")" ]; then
-      cp "$HIER/docs/00_regelwerk.md" "$ARBREGEL" && cp "$HIER/docs/00_werkstatt.md" "$ARBWERK" && GEHOLT=1
+      cp "$TEXTE/00_regelwerk.md" "$ARBREGEL" && cp "$TEXTE/00_werkstatt.md" "$ARBWERK" && GEHOLT=1
     fi
   fi
+  [ -n "$MAIN" ] && rm -rf "$MAIN"
 
   # ---- Stand: Argument, sonst Regelwerk im Projekt, sonst das aus dem Repository (im Arbeitsordner oder unter docs/)
   WOHER="Argument"
@@ -90,22 +103,29 @@ main() {
   if [ -z "$STAND" ] && [ -f "$HIER/docs/00_regelwerk.md" ]; then
     STAND=$(grep -o "$muster" "$HIER/docs/00_regelwerk.md" | head -1 | grep -o '[0-9a-f]\{40\}'); WOHER="Regelwerk im Repository"
   fi
-  IST=""
-  if command -v git >/dev/null 2>&1 && [ -d "$HIER/.git" ]; then
+  IST=""; GESETZT=0
+  if command -v git >/dev/null 2>&1 && [ -e "$HIER/.git" ]; then
     IST=$(git -C "$HIER" rev-parse HEAD 2>/dev/null)
-    if [ -n "$STAND" ] && [ "$IST" != "$STAND" ] && [ "$NETZ" = 1 ]; then
+    # Hat der Aufruf den Stand schon eingestellt (losgelöster HEAD nach git checkout <Stand>), wechselt start.sh ihn
+    # nicht, nur ein Argument tut das: Sonst liefe Code eines anderen Stands als des gewollten (seit dem 13.12.2026).
+    if [ "$WOHER" != "Argument" ] && ! git -C "$HIER" symbolic-ref -q HEAD >/dev/null 2>&1; then GESETZT=1; fi
+    if [ -n "$STAND" ] && [ "$IST" != "$STAND" ] && [ "$NETZ" = 1 ] && [ "$GESETZT" = 0 ]; then
       git -C "$HIER" fetch -q --depth 1 origin "$STAND" 2>/dev/null && git -C "$HIER" checkout -q "$STAND" 2>/dev/null
       IST=$(git -C "$HIER" rev-parse HEAD 2>/dev/null)
     fi
   fi
   if [ -z "$STAND" ]; then echo "Stand: nicht gefunden (kein Regelwerk mit {STAND}); es liegt ${IST:-kein Commit} vor. In meta/welt nachsehen (tische_stand)."
   elif [ "$IST" = "$STAND" ]; then echo "Stand: $STAND eingestellt (aus: $WOHER)"
+  elif [ "$GESETZT" = 1 ]; then echo "Stand: $IST eingestellt (vom Aufruf). Das Regelwerk ($WOHER) nennt $STAND: dem Spieler sagen; es gilt meta/welt (Regelwerk 4.2)."
   else echo "Stand: NICHT EINGESTELLT. Gewollt $STAND (aus: $WOHER), auf der Platte ${IST:-kein Commit}. Mit „git fetch --depth 1 origin <Stand>“ und „git checkout <Stand>“ nachholen."
   fi
 
   # ---- Werkzeuge
-  if [ "$TESTS" = 0 ]; then echo "Werkzeuge: nicht probiert (--ohne-tests)"
-  elif command -v node >/dev/null 2>&1; then
+  if ! command -v node >/dev/null 2>&1; then
+    echo "Werkzeuge: KEIN NODE. Prüfung, Szenenblatt, Antwortprüfung und Buchbinder laufen nicht; es gilt die Wortregel (Werkstatt 4.8)."
+  elif [ "$TESTS" = 0 ]; then
+    echo "Werkzeuge: Node $(node --version), nicht probiert. Vor dem ersten Gebrauch in der Sitzung: sh wegwart-karte/start.sh --ohne-netz --tests"
+  else
     if [ "$ALLE" = 1 ]; then LISTE=$(cd "$HIER/test" && ls *.test.js | sed 's/\.test\.js$//' | grep -v '^start$')
     else LISTE="glossar spoiler wissen wissensbuch teile questlog projekt buehne buch szene antwort"; fi
     GUT=0; SCHLECHT=""
@@ -115,13 +135,18 @@ main() {
     done
     if [ -z "$SCHLECHT" ]; then echo "Werkzeuge: Node $(node --version), $GUT Testdateien bestanden"
     else echo "Werkzeuge: Node $(node --version), $GUT Testdateien bestanden, GESCHEITERT:$SCHLECHT. Diese Werkzeuge nicht benutzen, dem Spieler sagen."; fi
-  else
-    echo "Werkzeuge: KEIN NODE. Prüfung, Szenenblatt, Antwortprüfung und Buchbinder laufen nicht; es gilt die Wortregel (Werkstatt 4.8)."
   fi
 
   # ---- Projekt: Fassungen, Abschrift, Spoilerdatei
+  # Leer ist ein Abbild ohne eine Datei außer dem Merkzeichen .in_memory: Dann ist nichts darüber bekannt, was im
+  # Projekt liegt, und keine Meldung darf „keins“ oder „keine“ sagen (seit dem 13.12.2026).
+  LEER=0
+  if [ -d "$PROJ" ] && [ -z "$(find "$PROJ" -maxdepth 3 -type f ! -name '.in_memory' 2>/dev/null | head -1)" ]; then LEER=1; fi
   if [ ! -d "$PROJ" ]; then
     echo "Projekt: $PROJ gibt es nicht. Projektdateien mit project_read lesen; Abschrift, Zusagen und Register sind hier nicht prüfbar."
+    [ -f "$ARBREGEL" ] && echo "  Regelwerk $(fassung "$ARBREGEL" 'Version') und Werkstatt aus dem Repository liegen im Arbeitsordner: $ARBREGEL, $ARBWERK."
+  elif [ "$LEER" = 1 ]; then
+    echo "Projekt: das Abbild $PROJ ist leer. Abschrift, Spoilerdatei, Zusagen und Register: UNBEKANNT, nicht „keine“. Mit project_info nachsehen, was im Projekt liegt, und es mit project_read lesen."
     [ -f "$ARBREGEL" ] && echo "  Regelwerk $(fassung "$ARBREGEL" 'Version') und Werkstatt aus dem Repository liegen im Arbeitsordner: $ARBREGEL, $ARBWERK."
   else
     echo "Projekt: Regelwerk ${RV:-fehlt}, Werkstatt ${WV:-fehlt} (Abbild des Projekts; es folgt dem Schreiben nicht sicher)"
@@ -176,13 +201,15 @@ main() {
 
     # ---- Zusagen (Regelwerk 21.3)
     OFFEN=0; ZEILEN=""
-    for f in "$PROJ"/*zusage_*.md; do
+    find "$PROJ" -maxdepth 3 -name '*zusage_*.md' 2>/dev/null | sort > "$ARBEIT/.start_zusagen.$$"
+    while IFS= read -r f; do
       [ -f "$f" ] || continue
       ERSTE=$(grep -m1 . "$f" | cut -c1-110)
       case "$ERSTE" in Erledigt*|"# Erledigt"*) continue ;; esac
       OFFEN=$((OFFEN + 1)); ZEILEN="$ZEILEN
   - $(basename "$f"): $ERSTE"
-    done
+    done < "$ARBEIT/.start_zusagen.$$"
+    rm -f "$ARBEIT/.start_zusagen.$$"
     if [ "$OFFEN" = 0 ]; then echo "Zusagen: keine offen"; else echo "Zusagen: $OFFEN OFFEN, vor dem Spiel lesen, beim Sitzungsende abarbeiten:$ZEILEN"; fi
 
     # ---- Register (Werkstatt 21.9)
